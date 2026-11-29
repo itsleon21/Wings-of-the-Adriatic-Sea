@@ -271,10 +271,22 @@ export class SeaTraffic{
   for(const v of this.local){
    const overnight=this.nightPosition(v.root,dt,4,!this.initialized);
    if(overnight)v.wait+=dt;
-   const phase=((time-v.wait)/(165+v.phase*105)+v.phase)%2,t=phase<1?phase:2-phase;
+   const length=v.curve.getLength(),cycle=2*length/4+12;
+   const phase=(((time-v.wait+v.phase*cycle)%cycle)+cycle)%cycle;
+   const travel=length/4;
+   const t=phase<travel?phase/travel:phase<travel+6?1:phase<2*travel+6?1-(phase-travel-6)/travel:0;
    const p=overnight?.point??v.curve.getPoint(t);
-   if(!overnight&&this.initialized&&dt>0&&[...this.vessels,...this.anchored,...this.local].some(other=>other!==v&&Math.hypot(other.root.position.x-p.x,other.root.position.z-p.z)<40))p.copy(v.root.position);
-   const direction=overnight?.heading??v.curve.getTangent(t).multiplyScalar(phase<1?1:-1),w=water(p.x,p.z);
+   const direction=overnight?.heading??v.curve.getTangent(t);
+   if(!overnight){
+    const turn=phase<travel?0:phase<travel+6?(phase-travel)/6:phase<2*travel+6?1:1+(phase-2*travel-6)/6;
+    direction.applyAxisAngle(new T.Vector3(0,1,0),turn*Math.PI);
+    if(this.initialized&&dt>0&&[...this.vessels,...this.anchored,...this.local].some(other=>other!==v&&Math.hypot(other.root.position.x-p.x,other.root.position.z-p.z)<40)){
+     v.wait+=dt;
+     p.copy(v.root.position);
+     direction.set(-Math.sin(v.root.rotation.y),0,-Math.cos(v.root.rotation.y));
+    }
+   }
+   const w=water(p.x,p.z);
    v.root.position.set(p.x,w.height,p.z);v.root.rotation.set(Math.atan(w.dz)*.35,Math.atan2(-direction.x,-direction.z),-Math.atan(w.dx)*.35);
    trimVesselSails(v.root,this.windSpeed,4,dt,!overnight?.moored);
    v.bounds.min.set(p.x-16,w.height-2.1,p.z-16);v.bounds.max.set(p.x+16,w.height+24.2,p.z+16);

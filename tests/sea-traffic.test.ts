@@ -37,3 +37,15 @@ test('scheduled hulls keep their separation and stay in water through a full day
   }
  }
 });
+
+test('town harbour shuttle turns smoothly and cannot jump forward after yielding',()=>{
+ const fleet=new SeaTraffic(),water=()=>({height:0,dx:0,dz:0});
+ const vessel=fleet.root.children.find(boat=>boat.userData.localHarbor==='town')!;
+ let position=vessel.position.clone(),rotation=vessel.quaternion.clone();
+ for(let time=.25;time<=180;time+=.25){
+  fleet.update(time,water);
+  assert.ok(vessel.position.distanceTo(position)<=1.001);
+  assert.ok(vessel.quaternion.angleTo(rotation)<.14);
+  position=vessel.position.clone();rotation=vessel.quaternion.clone();
+ }
+});

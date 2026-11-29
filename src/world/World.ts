@@ -180,8 +180,8 @@ export class World {
  get lightStatus(){return this.settlements.map(s=>s.lightStatus);}
  private readonly touringWaveHeight=(x:number,z:number)=>this.ocean.heightAt(x,z);
  setTimeOfDay(dt:number,nightness:number,hour=12,humidity=.25){this.touring.update(dt,hour,this.touringWaveHeight);this.camp.setNightness(nightness,dt);this.coralFire.update(nightness,dt);this.hotel.setNightness(nightness,dt,hour,humidity);this.waterInteraction.setNightness(nightness);this.townHarborLights.setNightness(nightness);this.traffic.setNightness(nightness,hour);for(const material of this.outpostWindows){material.emissiveIntensity=T.MathUtils.smoothstep(nightness,.25,.8)*1.4;}for(const settlement of this.settlements)settlement.setNightness(nightness);this.beacon.update(dt,nightness,humidity);this.ocean.setBeacon(this.beacon.root.position,this.beacon.beamDirection,T.MathUtils.smoothstep(nightness,.15,.75));this.moorings.setNightness(nightness);for(const church of this.churches)church.setNightness(nightness);}
- warmBuildingLOD(detail:boolean){this.landmarks.warmView();for(const settlement of this.settlements)settlement.warmLOD(detail);}
- endBuildingWarmup(){for(const settlement of this.settlements)settlement.endWarmup();}
+ warmBuildingLOD(detail:boolean){this.touring.warmLOD(detail);this.landmarks.warmView();for(const settlement of this.settlements)settlement.warmLOD(detail);}
+ endBuildingWarmup(){this.touring.endWarmup();for(const settlement of this.settlements)settlement.endWarmup();}
  updateView(position:T.Vector3,fov=58){this.touring.view(position);this.moorings.updateView(position);this.townHarborLights.updateView(position,this.moorings.waterLights);this.landmarks.updateView(position);this.coastalDetail.updateView(position);this.updateCanopy?.(position);const projectionScale=Math.tan(Math.PI*58/360)/Math.tan(Math.PI*fov/360);for(const settlement of this.settlements)settlement.updateLOD(position,projectionScale);}
  heightAt(x:number,z:number){let h=-20;for(const d of allLandforms)h=Math.max(h,terrainSurfaceHeight(d,x,z));return h;}
  collides(from:T.Vector3,to:T.Vector3){

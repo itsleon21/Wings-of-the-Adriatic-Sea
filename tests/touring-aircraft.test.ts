@@ -1,7 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {Line3,Object3D,Vector3} from 'three';
 import {readFileSync} from 'node:fs';
 import {TouringAircraft} from '../src/world/TouringAircraft.ts';
+import {mooringSites} from '../src/world/Moorings.ts';
 import {allLandforms} from '../src/world/WorldConfig.ts';
 import {terrainSurfaceHeight} from '../src/world/TerrainSurface.ts';
 
@@ -13,6 +15,8 @@ test('each shuttle follows its scheduled ports and parks at the base before 19:0
  assert.equal(traffic.chart.routes.length,5);
  const berths=planes.map(plane=>plane.position.clone());
  const visited=planes.map(()=>new Set<string>());
+ const pine=mooringSites.find(site=>site.id==='pine')!;
+ const pier=new Line3(new Vector3(pine.shoreX,0,pine.shoreZ),new Vector3(pine.x,0,pine.z));
  let pineSeconds=0;
  const previous=planes[1].position.clone();
  for(let elapsed=0;elapsed<=790;elapsed+=.25){
@@ -24,7 +28,12 @@ test('each shuttle follows its scheduled ports and parks at the base before 19:0
     if(y<2&&Math.hypot(x-island.x,z-island.z)<650)visited[index].add(island.id);
    }
    if(index===1){
-    if(y<2&&Math.hypot(x-2450,z-2910)<50&&plane.position.equals(previous))pineSeconds+=.25;
+    if(y<3&&Math.hypot(x-pine.x,z-pine.z)<260){
+     const point=new Vector3(x,0,z);
+     assert.ok(pier.closestPointToPoint(point,true,new Vector3()).distanceTo(point)>16);
+     assert.ok(point.distanceTo(pine.berth)>35);
+    }
+    if(y<2&&Math.hypot(x-pine.x,z-pine.z)<40&&Math.hypot(x-pine.berth.x,z-pine.berth.z)>45&&plane.position.equals(previous))pineSeconds+=.25;
     previous.copy(plane.position);
    }
   });
@@ -52,4 +61,28 @@ test('each excursion aircraft includes separate near and distant meshes and an a
   for(const name of ['AirframeNear','AirframeFar','PropellerNear','PropellerFar','CloseFittings'])assert.ok(g.nodes.some((n:{name:string})=>n.name===name));
   assert.ok(b.length<3*1024*1024);
  }
+});
+
+test('NPC aircraft detail is prewarmed and stays stable around the viewing threshold',()=>{
+ const traffic=new TouringAircraft();
+ const [{group,near,far}]=(traffic as unknown as {planes:{group:Object3D;near:Object3D[];far:Object3D[]}[]}).planes;
+ const closeModel=new Object3D(),distantModel=new Object3D();
+ near.push(closeModel);far.push(distantModel);
+ const view=(distance:number)=>traffic.view(group.position.clone().add(new Vector3(distance*group.scale.x,0,0)));
+ traffic.warmLOD(true);
+ view(5000);
+ assert.equal(group.visible,true);
+ assert.equal(closeModel.visible,true);
+ traffic.warmLOD(false);
+ view(0);
+ assert.equal(distantModel.visible,true);
+ traffic.endWarmup();
+ view(200);
+ assert.equal(closeModel.visible,true);
+ view(240);
+ assert.equal(closeModel.visible,true);
+ view(275);
+ assert.equal(distantModel.visible,true);
+ view(240);
+ assert.equal(distantModel.visible,true);
 });
