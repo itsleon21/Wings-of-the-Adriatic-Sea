@@ -2,6 +2,7 @@ import {test} from 'node:test';import assert from 'node:assert/strict';import * 
 import {coastalLandmarkSites} from '../src/world/CoastalLandmarkSites.ts';import {CoastalLandmarks} from '../src/world/CoastalLandmarks.ts';
 import {buildSettlementLayout,houseKinds} from '../src/world/SettlementLayout.ts';import {SettlementRenderer} from '../src/world/SettlementRenderer.ts';
 import {islands,hotelScale,hotelWidthScale,hotelElevation,hotelPoint,townPoint} from '../src/world/WorldConfig.ts';import {IslandSurface} from '../src/rendering/IslandSurface.ts';
+import {Moorings,mooringSites} from '../src/world/Moorings.ts';
 import {TownHarborLights} from '../src/world/TownHarborLights.ts';import {createSettlementLightMap} from '../src/rendering/SettlementLightMap.ts';
 import {createNightStars} from '../src/rendering/NightSky.ts';import {GardenHotel} from '../src/world/GardenHotel.ts';
 
@@ -26,6 +27,25 @@ test('bespoke windmills retain architectural surface decoration and district ill
 test('each bay has two beacons, local warm water light and bounded stable real-light counts',()=>{
  const model=new TownHarborLights();assert.equal(model.bounds.length,4);assert.equal(model.waterLights.length,4);model.setNightness(0);assert.ok(model.waterLights.every(v=>v.w===0));model.setNightness(1);assert.ok(model.waterLights.every(v=>v.w===1));let count=0;model.root.traverse(o=>{if(o instanceof T.PointLight){count++;assert.equal(o.visible,true);assert.equal(o.castShadow,false);}});assert.equal(count,2);
  model.updateView(new T.Vector3(1e5,0,1e5));model.root.traverse(o=>{if(o instanceof T.PointLight){assert.equal(o.intensity,0);assert.equal(o.visible,true);}});
+});
+test('night jetty lamps reuse the two local light slots and publish matching water reflections',()=>{
+ const harbor=new TownHarborLights(),docks=new Moorings([]);
+ const berth=mooringSites.find(site=>site.id==='harbor')!.berth;
+ docks.updateView(berth);
+ docks.setNightness(1);
+ harbor.setNightness(1);
+ harbor.updateView(berth,docks.waterLights);
+ const lights=harbor.root.children.filter(light=>light instanceof T.PointLight);
+ assert.equal(lights.length,2);
+ lights.forEach((light,i)=>{
+  const lamp=docks.waterLights[i];
+  assert.deepEqual(light.position.toArray(),[lamp.x,lamp.z,lamp.y]);
+  assert.ok(light.intensity>0&&light.distance<50&&lamp.w===1);
+ });
+ docks.setNightness(0);
+ harbor.setNightness(0);
+ assert.ok(docks.waterLights.every(lamp=>lamp.w===0));
+ assert.ok(lights.every(light=>light.intensity===0));
 });
 test('warm bounce atlas keeps distinct harbour tiles and decays away from street fixtures',()=>{
  const d=islands[0],map=createSettlementLightMap([{x:d.x,y:14.8,z:d.z}]),pixels=map.texture.image.data as Uint8Array,w=map.texture.image.width;assert.equal(w,512);assert.ok(pixels[(128*w+128)*4]>240);assert.equal(pixels[(128*w+384)*4],0);assert.equal(map.areas.length,2);map.texture.dispose();

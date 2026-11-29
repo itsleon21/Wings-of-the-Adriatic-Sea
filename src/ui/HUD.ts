@@ -12,37 +12,37 @@ import {landingAdvice,landingProfile} from '../aircraft/LandingGuidance';
 import {weatherIds,weatherPresets} from '../rendering/WeatherConfig';import type {WeatherId} from '../rendering/WeatherConfig';
 import type {FlightController} from '../aircraft/FlightController';import {allLandforms as islands,WorldBounds,harborRunway,bayProfile,townPoint,townYaw,covePoint,northShoreOffset,northCoast,coralIslets,coralReefLinks} from '../world/WorldConfig';import {route,formatTime} from '../missions/MissionManager';import type {MissionManager} from '../missions/MissionManager';
 import {cruiseKmh} from '../aircraft/AircraftCatalog';
+import type {TouringChart} from '../world/TouringAircraft';
 import type {AircraftDefinition} from '../aircraft/AircraftCatalog';
-export interface Actions{invertPitch:(enabled:boolean)=>void;time:(id:TimeId)=>void;automaticTime:(enabled:boolean)=>void;camera:()=>void;weather:(id:WeatherId)=>void;automaticWeather:(enabled:boolean)=>void;start:()=>void;pause:()=>void;reset:()=>void;recover:()=>void;challenge:()=>void;sound:()=>void;quality:(id:QualityId)=>void;comfort:(enabled:boolean)=>void;volume:(value:number)=>void}
+export interface Actions{invertPitch:(enabled:boolean)=>void;time:(id:TimeId)=>void;automaticTime:(enabled:boolean)=>void;camera:()=>void;weather:(id:WeatherId)=>void;automaticWeather:(enabled:boolean)=>void;start:()=>void;pause:()=>void;reset:()=>void;recover:()=>void;challenge:()=>void;sound:()=>void;quality:(id:QualityId)=>void;comfort:(enabled:boolean)=>void;volume:(value:number)=>void;musicVolume:(value:number)=>void}
 const names={ON_WATER:'水面待机',TAKEOFF_RUN:'水面滑跑',AIRBORNE:'空中巡航',LANDING:'着水减速',CRASHED:'飞行中断',RESETTING:'返回港口'};
 export class HUD {
- private maxGaugeSpeed=400;private flightStartedAt=0;private raceMap?:{points:Checkpoint[];index:number};
- setRaceMap(points:Checkpoint[],index:number){this.raceMap={points,index};}
+ private maxGaugeSpeed=400;private flightStartedAt=0;private raceMap?:{points:Checkpoint[];index:number;start:{x:number;z:number}};
+ setRaceMap(points:Checkpoint[],index:number,start:{x:number;z:number}){this.raceMap={points,index,start};}
  private pitchUp='W';private pitchDown='S';private controlTexts:{node:Text;original:string}[]=[];
  private landingMode:'auto'|'open'|'closed'='auto';private refs=new Map<string,HTMLElement>();private canvas:HTMLCanvasElement;private context:CanvasRenderingContext2D;
- constructor(app:HTMLElement,actions:Actions,aircraft:AircraftDefinition){
+ constructor(app:HTMLElement,actions:Actions,aircraft:AircraftDefinition,private readonly touringAircraft:()=>TouringChart = ()=>({aircraft:[],routes:[]})){
   this.maxGaugeSpeed=Math.ceil(aircraft.tuning.maxSpeed*3.6/100)*100;
   const takeoff=Math.round(aircraft.tuning.takeoffSpeed*3.6),landing=landingProfile(aircraft.id);
   app.innerHTML=`<div id="viewport"></div><div class="vignette"></div>
   <section class="heading-system play-ui" id="heading-system" aria-label="航向、坐标与目标导航"><div class="compass-meta"><span>航向 <b id="compass-value">090° E</b></span><span id="position-coordinates">X — · Z —</span></div><div class="compass-window" id="compass-window" aria-hidden="true"><div class="compass-tape" id="compass-tape">${compassMarks().map(mark=>`<span class="compass-mark ${mark.major?'major':''}" style="left:${mark.degree*6}px"><i></i><small>${mark.label}</small></span>`).join('')}</div><span class="compass-index"></span><span class="compass-target" id="compass-target" hidden><span id="compass-target-symbol">◆</span></span></div><div class="compass-objective" id="compass-objective" hidden><span class="objective-kind" id="objective-kind"></span><b id="objective-name"></b><span class="objective-distance" id="objective-distance"></span><small id="objective-bearing"></small></div></section>
-  <header class="topbar"><div class="identity"><svg width="34" height="30" viewBox="0 0 40 32" aria-hidden="true"><path d="M20 20L2 4l5 17 13 7L33 21 38 4z" fill="currentColor"/><path d="M20 20V2" stroke="currentColor" stroke-width="2"/></svg><div><b>WINGS OF THE ADRIATIC</b><span>亚 德 里 亚 海 之 翼</span></div></div><div class="top-actions"><span class="aircraft-label">${aircraft.name}</span><a class="top-hangar" href="./aircraft.html?aircraft=${aircraft.id}">机库 ↗</a><span class="location" id="location">港口基地</span><label class="weather-selector time-selector"><span>时刻</span><select id="time-of-day" aria-label="时刻">${timeIds.map(id=>`<option value="${id}">${timePresets[id].name}</option>`).join('')}</select><small id="world-clock">12:00</small></label><label class="weather-selector"><span>天气</span><select id="weather" aria-label="天气">${weatherIds.map(id=>`<option value="${id}">${weatherPresets[id].name}</option>`).join('')}</select></label><button id="pause">暂停 <kbd>Esc</kbd></button></div></header>
+  <header class="topbar"><div class="identity"><svg width="34" height="30" viewBox="0 0 40 32" aria-hidden="true"><path d="M20 20L2 4l5 17 13 7L33 21 38 4z" fill="currentColor"/><path d="M20 20V2" stroke="currentColor" stroke-width="2"/></svg><div><b>WINGS OF THE ADRIATIC</b><span>亚 德 里 亚 海 之 翼</span></div></div><div class="top-actions"><span class="aircraft-label">${aircraft.name}</span><a class="top-hangar" href="./aircraft.html?aircraft=${aircraft.id}">机库 ↗</a><span class="location" id="location">港口基地</span><label class="weather-selector time-selector"><span>时刻</span><select id="time-of-day" aria-label="时刻">${timeIds.map(id=>`<option value="${id}">${timePresets[id].name}</option>`).join('')}</select><small id="world-clock">08:00</small></label><label class="weather-selector"><span>天气</span><select id="weather" aria-label="天气">${weatherIds.map(id=>`<option value="${id}">${weatherPresets[id].name}</option>`).join('')}</select></label><button id="pause">暂停 <kbd>Esc</kbd></button></div></header>
   <section class="intro" id="intro" aria-label="主菜单"><span class="intro-index">AERO CLUB / ADRIATIC • 1930</span><h1>亚德里亚海<br><em>之翼</em></h1><div class="home-subtitle">WINGS OF THE ADRIATIC</div><p>把海面当作跑道，向阳光中的群岛出发。</p><nav class="home-menu" aria-label="出发菜单"><button id="start"><small>01</small><strong>开始飞行</strong><span>↗</span></button><a href="./aircraft.html?aircraft=${aircraft.id}"><small>02</small><strong>进入机库</strong><span>→</span></a><button id="intro-help"><small>03</small><strong>飞行指南</strong><span>＋</span></button><a href="./?view=harbor"><small>04</small><strong>群岛图鉴</strong><span>→</span></a></nav><div class="home-edition"><span>海风、群岛与自由。</span><small>THE SEA IS YOUR RUNWAY.</small></div></section>
   <aside class="home-aircraft"><div class="home-aircraft-heading"><span>READY FOR DEPARTURE</span><small>${aircraft.number}</small></div><div class="home-aircraft-body"><div><small>当前座驾</small><strong>${aircraft.name}</strong><span>${aircraft.subtitle}</span></div><div class="home-cruise"><b>${cruiseKmh(aircraft)}</b><small>KM/H · CRUISE</small></div></div><a href="./aircraft.html?aircraft=${aircraft.id}">选择飞机 <span>↗</span></a></aside>
   <div class="intro-footer"><span>ADRIATIC / FLIGHT JOURNAL</span><span>选择一双翅膀，写下自己的航线。</span></div>
   <section class="mission-panel play-ui" id="flight-journal" aria-label="航行日志"><div class="eyebrow">FLIGHT JOURNAL <span class="rule"></span></div><h2 id="mission-title">海岛之间，自由漫游</h2><p id="mission-description">从港湾起飞，游览全部主岛。</p><div class="mission-bottom"><button id="challenge">开始环岛挑战 <span>→</span></button><span id="mission-time"></span></div><div id="checkpoint-progress" class="checkpoint-progress"></div></section>
-  <aside class="landing-assist play-ui" id="landing-assist" hidden aria-label="水面降落指导"><div class="landing-heading"><span>WATER LANDING</span><button id="landing-close" aria-label="收起降落指导">×</button></div><h3 id="landing-title">准备水面进近</h3><div class="landing-readings"><div><small>建议空速</small><b>${landing.minKmh}–${landing.maxKmh}<em> km/h</em></b><span id="landing-speed"></span></div><div><small>距浪面</small><b id="landing-height"></b><span id="landing-sink"></span></div></div><div class="landing-checks"><span id="landing-bank"></span><span id="landing-water"></span></div><p id="landing-instruction"></p><p id="landing-path" aria-live="polite"></p></aside>
+  <aside class="landing-assist play-ui" id="landing-assist" hidden aria-label="水面降落指导"><div class="landing-heading"><span>WATER LANDING</span><button id="landing-close" aria-label="收起降落指导">×</button></div><h3 id="landing-title">准备水面进近</h3><div class="landing-readings"><div><small>建议空速</small><b>${landing.minKmh}–${landing.maxKmh}<em> km/h</em></b><span id="landing-speed"></span></div><div><small>距浪面</small><b id="landing-height"></b><span id="landing-sink"></span></div></div><div class="landing-checks"><span id="landing-bank"></span><span id="landing-water"></span></div><p id="landing-instruction"></p></aside>
 
   <aside class="mooring-hint play-ui" id="mooring-hint" hidden></aside>
   <footer class="flight-rail play-ui" aria-label="飞行仪表与操作">${instrumentMarkup(this.maxGaugeSpeed,landing)}<div class="flight-summary"><small>${aircraft.name} / ${aircraft.number}</small><strong id="flight-region">港口基地</strong><div class="flight-status"><span class="status-dot"></span><span id="state">水面待机</span><small id="heading">090° E</small></div></div><nav class="deck-shortcuts" aria-label="快捷操作"><button id="deck-tools" aria-expanded="false" aria-controls="flight-tools">工具 ＋</button><button id="deck-environment" aria-expanded="false">环境</button></nav><nav class="flight-tools" id="flight-tools" aria-label="飞行工具"><button id="deck-mission" aria-expanded="false" aria-controls="flight-journal">环岛游览</button><button class="camera-toggle" id="camera" aria-label="切换摄像机视角">追尾 <kbd>C</kbd></button><button id="map-toggle" aria-controls="chart" aria-expanded="false">航图 <kbd>M</kbd></button><button id="sound" aria-label="切换声音">声音 开</button><button class="landing-toggle" id="landing-toggle" aria-pressed="false">着水指导 <kbd>L</kbd></button><button class="guide-toggle" id="help">操作指南 <kbd>H</kbd></button></nav></footer>
-  <aside class="chart" id="chart" hidden aria-label="群岛航图"><div class="chart-heading"><span>FLIGHT ATLAS / 航行地图</span><button id="chart-close" aria-label="关闭航图">×</button></div><div><span>群岛航图</span><span>${WorldBounds.size/1000} × ${WorldBounds.size/1000} KM</span></div><canvas id="chart-canvas" width="480" height="480" aria-label="群岛航图与飞机位置"></canvas><footer><span id="chart-caption">港口基地</span><span>按 M 关闭 · 飞行继续</span></footer></aside>
+  <aside class="chart" id="chart" hidden aria-label="群岛航图"><div class="chart-heading"><span>FLIGHT ATLAS / 航行地图</span><button id="chart-close" aria-label="关闭航图">×</button></div><div><span>群岛航图</span><span>${WorldBounds.size/1000} × ${WorldBounds.size/1000} KM</span></div><canvas id="chart-canvas" width="480" height="480" aria-label="群岛航图、观光航线与飞机位置"></canvas><footer><span id="chart-caption">港口基地</span><span>按 M 关闭 · 飞行继续</span></footer></aside>
   <div class="bottom-hint play-ui" id="hint">按住 <kbd>Shift</kbd> 加油门，达到 90 km/h 后按 <kbd>W</kbd> 抬头起飞</div>
 
   ${guideMarkup(aircraft,takeoff)}
   <div class="pause-layer" id="pause-layer" hidden><div class="pause-card"><div class="eyebrow">TAKE YOUR TIME</div><h2 id="pause-title">风景会等你。</h2><p id="pause-description">飞行与挑战计时已暂停。</p><button class="primary" id="resume">继续飞行 <span>→</span></button><button class="primary" id="recover" hidden>重飞 · 保持原航向 ↗</button><button class="text-button" id="reset">返回港口 <kbd>R</kbd></button><a class="text-button pause-hangar" href="./aircraft.html?aircraft=${aircraft.id}">返回机库换机 ↗</a></div></div>
-  <div class="toast" id="toast" role="status"></div><div class="flight-notice" id="flight-notice" role="status"></div>`;
-  const commandbar=document.createElement('nav');commandbar.className='cockpit-commandbar';commandbar.setAttribute('aria-label','飞行操作与环境');const notices=document.createElement('div');notices.className='flight-notices';
-  notices.append(app.querySelector('#flight-notice')!);
-  commandbar.append(app.querySelector('.deck-shortcuts')!,app.querySelector('.top-actions')!,notices);app.append(commandbar);
+  <div class="toast" id="toast" role="status"></div>`;
+  const commandbar=document.createElement('nav');commandbar.className='cockpit-commandbar';commandbar.setAttribute('aria-label','飞行操作与环境');
+  commandbar.append(app.querySelector('.deck-shortcuts')!,app.querySelector('.top-actions')!);app.append(commandbar);
   for(const element of app.querySelectorAll<HTMLElement>('[id]'))this.refs.set(element.id,element);
   const walker=document.createTreeWalker(this.get('guide'),NodeFilter.SHOW_TEXT);let textNode:Node|null;while((textNode=walker.nextNode()))if(textNode.parentElement?.closest('p,.key-grid kbd')&&/\b[WS]\b/.test(textNode.textContent??''))this.controlTexts.push({node:textNode as Text,original:textNode.textContent!});
   this.get('pitch-invert').addEventListener('change',()=>{actions.invertPitch((this.get('pitch-invert') as HTMLInputElement).checked);this.get('pitch-invert').blur();});
@@ -52,7 +52,13 @@ export class HUD {
   disclosure('deck-tools','deck-tools-open');disclosure('deck-environment','deck-environment-open');disclosure('deck-mission','deck-mission-open');
   bind('landing-toggle',()=>this.toggleLanding());bind('landing-close',()=>this.toggleLanding());bind('camera',actions.camera);bind('start',actions.start);bind('pause',actions.pause);bind('resume',actions.pause);bind('reset',actions.reset);bind('recover',actions.recover);bind('challenge',actions.challenge);bind('sound',actions.sound);
   bind('help',()=>this.toggleHelp());bind('intro-help',()=>this.toggleHelp());bind('guide-close',()=>this.toggleHelp());bind('map-toggle',()=>this.toggleMap());bind('chart-close',()=>this.toggleMap());
-  this.get('volume').addEventListener('input',()=>{const value=Number((this.get('volume') as HTMLInputElement).value);actions.volume(value/100);this.get('volume-value').textContent=`${value}%`;});
+  for(const [id,setVolume] of [['volume',actions.volume],['music-volume',actions.musicVolume]] as const){
+   const slider=this.get(id) as HTMLInputElement;
+   slider.addEventListener('input',()=>{
+    setVolume(slider.valueAsNumber/100);
+    this.get(id+'-value').textContent=slider.value+'%';
+   });
+  }
   this.get('weather').addEventListener('change',()=>{actions.weather((this.get('weather') as HTMLSelectElement).value as WeatherId);this.get('weather').blur();});
   this.get('time-of-day').addEventListener('change',()=>{actions.time((this.get('time-of-day') as HTMLSelectElement).value as TimeId);this.get('time-of-day').blur();});
   this.get('time-auto').addEventListener('change',()=>actions.automaticTime((this.get('time-auto') as HTMLInputElement).checked));
@@ -106,13 +112,17 @@ export class HUD {
   this.get('objective-bearing').textContent=`${Math.round(aim.bearing)%360}° ${headingDirection(aim.bearing)}`;
   details.setAttribute('aria-label',`${target.name}，${this.get('objective-distance').textContent}，方位${Math.round(aim.bearing)%360}度，${Math.abs(aim.delta)<4?'目标在正前方':aim.edge==='left'?'向左转向目标':aim.edge==='right'?'向右转向目标':'目标位于刻度标记处'}`);
  }
- toggleHelp(){const dialog=this.get('guide') as HTMLDialogElement;if(dialog.open)dialog.close();else dialog.showModal();}
+ toggleHelp(openSettings=false){
+  const dialog=this.get('guide') as HTMLDialogElement;
+  if(dialog.open){dialog.close();return;}
+  if(openSettings)dialog.querySelector<HTMLButtonElement>('[data-guide-page="settings"]')?.click();
+  dialog.showModal();
+ }
  helpOpen(){return (this.get('guide') as HTMLDialogElement).open;}
  sound(muted:boolean){this.get('sound').textContent=muted?'声音 关':'声音 开';}
  private toastTimer?:number;
- toast(message:string,duration=3000,atFlightControls=false){
-  const toast=this.get(atFlightControls?'flight-notice':'toast');
-  this.get(atFlightControls?'toast':'flight-notice').classList.remove('visible');
+ toast(message:string,duration=3000){
+  const toast=this.get('toast');
   window.clearTimeout(this.toastTimer);
   toast.textContent=message;toast.classList.add('visible');
   this.toastTimer=window.setTimeout(()=>toast.classList.remove('visible'),duration);
@@ -155,21 +165,54 @@ export class HUD {
     c.fillStyle='#294d4c';c.font='16px "Songti SC",serif';c.textAlign='center';c.fillText(d.name,x,15);
     continue;
    }
-   if(d.id==='coral'){c.strokeStyle='#9bbbaa';c.lineWidth=5;for(const [a,b] of coralReefLinks){const p=coralIslets[a],q=coralIslets[b];c.beginPath();c.moveTo(x+p.x*d.rx*s,y+p.z*d.rz*s);c.lineTo(x+q.x*d.rx*s,y+q.z*d.rz*s);c.stroke();}c.fillStyle='#b6b68b';for(const p of coralIslets){c.beginPath();c.ellipse(x+p.x*d.rx*s,y+p.z*d.rz*s,p.rx*d.rx*s,p.rz*d.rz*s,0,0,Math.PI*2);c.fill();}c.fillStyle='#294d4c';c.font='16px "Songti SC",serif';c.textAlign='center';c.fillText(d.name,x,y-25);continue;}c.fillStyle=d.id==='cove'?'#8d9c85':'#b6b68b';c.beginPath();for(let i=0;i<48;i++){const a=i/48*Math.PI*2,t=a+(d.id==='harbor'?-Math.PI/2:0),r=d.id==='town'?1+.085*Math.sin(t*2+.4)+.04*Math.sin(t*3-1)+.025*Math.cos(t*7):1+.065*Math.sin(t*5+d.seed)+.04*Math.cos(t*9+d.seed);const px=d.x+Math.cos(a)*(d.id==='harbor'||d.id==='hotel'?d.rz:d.rx)*r,pz=d.z+Math.sin(a)*(d.id==='harbor'||d.id==='hotel'?d.rx:d.rz)*r,p=d.id==='town'?townPoint(d,px,pz):d.id==='cove'?covePoint(d,px,pz):{x:px,z:pz};c.lineTo(...convert(p.x,p.z) as [number,number]);}c.closePath();c.fill();if(d.bay){c.save();c.clip();c.globalCompositeOperation='destination-out';c.beginPath();if(d.id==='cove'){c.ellipse(x+25*s,y,137*s,174*s,0,0,Math.PI*2);c.rect(x+100*s,y-93*s,240*s,116*s);}else if(d.id==='harbor')c.ellipse(x-d.rz*bayProfile(d).offset*s,y,d.rz*bayProfile(d).rz*1.05*s,d.rx*bayProfile(d).rx*1.05*s,0,0,Math.PI*2);else{const bay=bayProfile(d),p=townPoint(d,d.x,d.z+d.rz*bay.offset),[bx,by]=convert(p.x,p.z);c.ellipse(bx,by,d.rx*bay.rx*1.05*s,d.rz*bay.rz*1.05*s,-townYaw,0,Math.PI*2);}c.fill();c.restore();}c.fillStyle='#294d4c';c.font='16px "Songti SC",serif';c.textAlign='center';c.fillText(d.name,x,y-4);}
+   if(d.id==='coral'){c.strokeStyle='#9bbbaa';c.lineWidth=5;for(const [a,b] of coralReefLinks){const p=coralIslets[a],q=coralIslets[b];c.beginPath();c.moveTo(x+p.x*d.rx*s,y+p.z*d.rz*s);c.lineTo(x+q.x*d.rx*s,y+q.z*d.rz*s);c.stroke();}c.fillStyle='#b6b68b';for(const p of coralIslets){c.beginPath();c.ellipse(x+p.x*d.rx*s,y+p.z*d.rz*s,p.rx*d.rx*s,p.rz*d.rz*s,0,0,Math.PI*2);c.fill();}c.fillStyle='#294d4c';c.font='16px "Songti SC",serif';c.textAlign='center';c.fillText(d.name,x,y-25);continue;}c.fillStyle=d.id==='cove'?'#8d9c85':'#b6b68b';c.beginPath();for(let i=0;i<48;i++){const a=i/48*Math.PI*2,t=a+(d.id==='harbor'?-Math.PI/2:d.id==='cove'?Math.PI:0),r=d.id==='town'?1+.085*Math.sin(t*2+.4)+.04*Math.sin(t*3-1)+.025*Math.cos(t*7):1+.065*Math.sin(t*5+d.seed)+.04*Math.cos(t*9+d.seed);const px=d.x+Math.cos(a)*(d.id==='harbor'||d.id==='hotel'?d.rz:d.rx)*r,pz=d.z+Math.sin(a)*(d.id==='harbor'||d.id==='hotel'?d.rx:d.rz)*r,p=d.id==='town'?townPoint(d,px,pz):d.id==='cove'?covePoint(d,px,pz):{x:px,z:pz};c.lineTo(...convert(p.x,p.z) as [number,number]);}c.closePath();c.fill();if(d.bay){c.save();c.clip();c.globalCompositeOperation='destination-out';c.beginPath();if(d.id==='cove'){c.ellipse(x-25*s,y,137*s,174*s,0,0,Math.PI*2);c.rect(x-340*s,y-23*s,240*s,116*s);}else if(d.id==='harbor')c.ellipse(x-d.rz*bayProfile(d).offset*s,y,d.rz*bayProfile(d).rz*1.05*s,d.rx*bayProfile(d).rx*1.05*s,0,0,Math.PI*2);else{const bay=bayProfile(d),p=townPoint(d,d.x,d.z+d.rz*bay.offset),[bx,by]=convert(p.x,p.z);c.ellipse(bx,by,d.rx*bay.rx*1.05*s,d.rz*bay.rz*1.05*s,-townYaw,0,Math.PI*2);}c.fill();c.restore();}c.fillStyle='#294d4c';c.font='16px "Songti SC",serif';c.textAlign='center';c.fillText(d.name,x,y-4);}
   if(m.state==='RUNNING'){c.strokeStyle='#bc5e3d';c.setLineDash([5,7]);c.beginPath();route.forEach((p,i)=>{const[x,y]=convert(p.position.x,p.position.z);if(i===0)c.moveTo(x,y);else c.lineTo(x,y);});c.stroke();c.setLineDash([]);route.forEach((p,i)=>{const[x,y]=convert(p.position.x,p.position.z);c.fillStyle=i<m.index?'#778e76':i===m.index?'#ba482c':'#e7dcc1';c.beginPath();c.arc(x,y,5,0,Math.PI*2);c.fill();});}
   if(this.raceMap){
-   const {points,index}=this.raceMap;
+   const {points,index,start}=this.raceMap;
    c.strokeStyle='#a34b2c';c.lineWidth=2;c.setLineDash([5,5]);c.beginPath();
-   points.forEach((p,i)=>{const[x,y]=convert(p.position.x,p.position.z);if(i)c.lineTo(x,y);else c.moveTo(x,y);});
+   const [startX,startY]=convert(start.x,start.z);c.moveTo(startX,startY);
+   points.forEach(p=>{const[x,y]=convert(p.position.x,p.position.z);c.lineTo(x,y);});
    c.stroke();c.setLineDash([]);
-   points.forEach((p,i)=>{
-    const[x,y]=convert(p.position.x,p.position.z),endpoint=i===0||i===points.length-1;
+   [start,...points.map(p=>p.position)].forEach((position,mark)=>{
+    const i=mark-1;
+    const[x,y]=convert(position.x,position.z),endpoint=mark===0||i===points.length-1;
     c.fillStyle=i===index?'#b74723':'#b59a65';c.beginPath();c.arc(x,y,i===index?7:4,0,Math.PI*2);c.fill();
-    const label=i===0?'起点 / START':i===points.length-1?'终点 / FINISH':String(i+1);
+    const label=mark===0?'起点 / START':i===points.length-1?'终点 / FINISH':String(i+1);
     c.font=endpoint?'bold 13px Georgia':'12px Georgia';c.textAlign='center';
     if(endpoint){const width=c.measureText(label).width+12;c.fillStyle='#f4e7c8';c.fillRect(x-width/2,y-30,width,20);}
     c.fillStyle='#354f46';c.fillText(label,x,y-15);
    });c.textAlign='start';
+  }
+  const touring=this.touringAircraft();
+  c.save();
+  c.strokeStyle='#185461';
+  c.lineWidth=1.4;
+  c.setLineDash([4,4]);
+  for(const path of touring.routes){
+   c.beginPath();
+   for(const point of path){
+    const [px,py]=convert(point.x,point.z);
+    c.lineTo(px,py);
+   }
+   c.stroke();
+  }
+  c.restore();
+  for(const plane of touring.aircraft){
+   const [px,py]=convert(plane.position.x,plane.position.z);
+   c.save();
+   c.translate(px,py);
+   c.rotate(-plane.rotation.y);
+   c.beginPath();
+   c.moveTo(0,-6);
+   c.lineTo(4,4);
+   c.lineTo(-4,4);
+   c.closePath();
+   c.fillStyle='#185461';
+   c.fill();
+   c.strokeStyle='#fff3d5';
+   c.lineWidth=1;
+   c.stroke();
+   c.restore();
   }
   const [x,y]=convert(f.position.x,f.position.z);c.save();c.translate(Math.max(6,Math.min(w-6,x)),Math.max(6,Math.min(w-6,y)));c.rotate(-f.heading);c.fillStyle='#b43725';c.beginPath();c.moveTo(0,-11);c.lineTo(7,8);c.lineTo(0,4);c.lineTo(-7,8);c.closePath();c.fill();c.restore();
   for(const site of mooringSites){const [mx,my]=convert(site.berth.x,site.berth.z);c.strokeStyle='#526f75';c.lineWidth=2;c.strokeRect(mx-3,my-3,6,6);}

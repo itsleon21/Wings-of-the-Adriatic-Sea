@@ -132,6 +132,29 @@ IslandIdentity.ts生成六岛码头静物，五种材料合批，无外部模型
 ## v0.28
 
 IslandDetails.ts内原创双臂石砌防波堤、条纹白色堤头小塔；TownHarborLights.ts内原创红绿航标灯，无外部模型或纹理。小镇装饰礁石使用同一无礁区规则过滤可视实例和碰撞。CloudLayout/CloudVolumes与TimeOfDay/Daylight继续使用工程内原创程序布局和三维密度材质，没有引入外部天空或云图片。
+
+- 花园酒店岛：原创代码建模，源文件 `src/world/GardenHotel.ts`；石砌护岸、酒店、红瓦屋顶、拱窗、百叶、栈桥、楼梯、凉亭、喷泉、常绿树、开花树与花圃均为几何构建，重复元素按材质合并。用户提供的图片用于造型参考，不包含第三方图片纹理。
+- 酒店意式庭院补充：灰绿百叶窗、赤陶柠檬盆栽、陶瓷咖啡桌、藤蔓三角梅廊架、入口壁灯、灯串及码头三色旗，均在 `GardenHotel.ts` 原创建模；咖啡菜单由 Canvas 和系统字体生成。无下载图片、模型或新增音频。
+- 风车小镇重建：`WindmillArchitecture.ts` 与 `WindmillSails.ts` 原创程序几何，取代运行时旧的三种静态磨坊住宅。参考荷兰、英国、西班牙、法国历史风车的六种结构，逐座变化轮廓与细节，三种风帆实例化转动。资料链接见 `island-architecture-and-performance.md`，未复制第三方模型或照片纹理。
+- 珊瑚三岛、浅滩礁链、六种新增地中海植物及海堤承台均为项目内原创程序几何。`art/island_rework_views/` 为实际运行时模型的离线检查图，使用 Blender 检查灯光，并非游戏截图。
+
+## Hotel music — Nataligino kolo (Natalie’s dance)
+- Performed by Jugoslavensko Tamburasko Drustvo (Jugo-Slav Tamburizta Orchestra). Traditional Balkan / continental European instrumental music.
+- Recorded 1920; Edison Diamond Disc 65011-L, released November 1924; matrix 7549-B-1-1; NPS object EDIS 41283.
+- Source: https://www.nps.gov/edis/learn/photosmultimedia/music-of-foreign-countries.htm
+- Audio: https://www.nps.gov/edis/learn/photosmultimedia/upload/EDIS-SRP-0196-14.mp3
+- Local original: `public/audio/hotel-nataligino-1920.mp3`. Pre-1926 published recording in the US public domain; NPS archival transfer, no modern commercial remaster.
+- Local decode through Web Audio, only one looping source; no streaming/CORS/media autoplay dependency. Pause preserves progress, leaving the island resets the recording; transient loading failures retry.
+
+## Public hotel audio
+
+The public build uses the archival Nataligino recording documented above.
+
+红翼座舱可见性修订：主翼、发动机与螺旋桨上移0.65m，连接支撑同步延长；原创源脚本、Blender模型、GLB与同源侧视图重新生成。翼尖凝结尾迹发射位置同步调整。未引入外部资产。
+
+红翼连接修订：主翼斜撑与拉索的机身端点收至有效蒙皮内，重新烘焙AO、导出GLB、侧视图和Blender源文件。夜间仅对飞机材质增加极弱的填充及环境反射，未重新提亮海面。太阳角半径约增37%，月面角半径约增32%；每次新游戏随机初始月相，随后随模拟时间连续演变。两处灯塔统一减速至0.075rad/s（约84秒/圈）。近距离任务信标85m内隐藏、85–150m淡入，顶部任务导航仍保留。各岛新增一艘侧向进出小船，航线采样验证与飞机靠泊点保持130m以上间距并避开宽220m的直线进近通道。跨岛航船从18艘减为12艘，位置错开，酒店相关航线各一艘。
+
+
 ## 港口近景样板 / 扫描地表
 
 - 新增 `public/textures/terrain/coast-albedo.jpg` 与 `coast-normal-rh.png`，来自 Poly Haven 的 `rock_2`、`grass_path_2`、`coast_sand_05`、`rocky_terrain`，均为 CC0。资源与许可链接见 [visual-foundation.md](visual-foundation.md)。

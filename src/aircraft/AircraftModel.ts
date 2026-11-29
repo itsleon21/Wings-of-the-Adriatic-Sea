@@ -1,4 +1,5 @@
-import {PropellerDynamics} from './PropellerDynamics.ts';
+import {mc72Preview} from './MC72Preview.ts';
+import {PropellerDynamics,propellerBlur} from './PropellerDynamics.ts';
 import {repairAircraftTangents} from '../rendering/AircraftGeometry.ts';
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -36,7 +37,11 @@ function disposeTree(root:T.Object3D) {
 export class AircraftModel {
   readonly root=new T.Group();readonly rotor=new PropellerDynamics();
   private propeller=new T.Group();private propellers:T.Object3D[]=[];private ailerons:T.Object3D[]=[];private elevator?:T.Object3D;private rudder?:T.Object3D;
-  private blurs:T.Mesh<T.RingGeometry,T.MeshBasicMaterial>[]=[];private request=0;
+  private rotors:{disc:T.Mesh<T.RingGeometry,T.ShaderMaterial>;blades:T.Mesh[];materials:T.MeshStandardMaterial[]}[]=[];
+  private frameInterval=1/60;
+  private request=0;
+  private riggingSockets?:T.Object3D;
+  setCloseDetail(visible:boolean){if(this.riggingSockets)this.riggingSockets.visible=visible;}
   private instruments?:CockpitInstruments;
   isLoading=false;assetStatus='程序外形';
   aircraftId:AircraftId;
@@ -45,7 +50,12 @@ export class AircraftModel {
     this.propeller=new T.Group();this.propellers=[this.propeller];const plane=getAircraft(this.aircraftId),m5=this.aircraftId==='m5',group=new T.Group();
     const paint=new T.MeshPhysicalMaterial({color:plane.color,roughness:.34,clearcoat:.48,clearcoatRoughness:.19}),hullPaint=new T.MeshPhysicalMaterial({color:m5?0x713b24:0xb93424,roughness:m5?.42:.34,clearcoat:m5?.32:.48,clearcoatRoughness:.20}),cream=new T.MeshStandardMaterial({color:m5?0xe5e2d2:0xd2bd77,roughness:.6}),dark=new T.MeshStandardMaterial({color:0x493a2b,roughness:.7});
     const make=(g:T.BufferGeometry,m:T.Material,x:number,y:number,z:number)=>{const mesh=new T.Mesh(g,m);mesh.position.set(x,y,z);mesh.castShadow=true;group.add(mesh);return mesh;};
-    if(['mc72','s6','gloster6','m67'].includes(this.aircraftId)){
+    if(this.aircraftId==='mc72'){
+      const preview=mc72Preview(paint,cream,dark);
+      this.propellers=preview.props;this.propeller=preview.props[0];
+      return preview.group;
+    }
+    if(['s6','gloster6','m67'].includes(this.aircraftId)){
       const body=make(new T.SphereGeometry(1,24,12),paint,0,.15,0);body.scale.set(.47,.55,3.95);
       make(new T.BoxGeometry(9.48,.13,1.6),paint,0,-.14,0);
       for(const side of[-1,1]){const f=make(new T.SphereGeometry(1,20,10),cream,side*1.18,-1.44,-.2);f.scale.set(.34,.38,3.25);make(new T.BoxGeometry(.05,1.25,.05),dark,side*1.18,-.7,-1);}
@@ -64,7 +74,7 @@ export class AircraftModel {
   async load(renderer?:T.WebGLRenderer,id:AircraftId=this.aircraftId):Promise<boolean>{
     this.rotor.reset();
     const request=++this.request;this.aircraftId=id;const plane=getAircraft(id);this.isLoading=true;this.assetStatus=`${plane.name} 模型加载中`;
-    disposeTree(this.root);this.root.clear();this.instruments=undefined;this.ailerons=[];this.elevator=this.rudder=undefined;this.blurs=[];this.root.add(this.fallback());this.cacheNightMaterials();
+    disposeTree(this.root);this.root.clear();this.riggingSockets=undefined;this.instruments=undefined;this.ailerons=[];this.elevator=this.rudder=undefined;this.rotors=[];this.frameInterval=1/60;this.root.add(this.fallback());this.cacheNightMaterials();
     try{
       const gltf=await new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/${plane.modelFile}`);
       if(request!==this.request){disposeTree(gltf.scene);return false;}
@@ -76,11 +86,66 @@ export class AircraftModel {
       gltf.scene.traverse(object=>{if(object instanceof T.Mesh){const originals=Array.isArray(object.material)?object.material:[object.material];const materials=originals.map(source=>{if(!upgraded.has(source))upgraded.set(source,physicalAircraftMaterial(source));return upgraded.get(source)!;});object.material=Array.isArray(object.material)?materials:materials[0];object.castShadow=!materials.every(m=>m.transparent);object.receiveShadow=true;
         repairAircraftTangents(object.geometry);
         const ao=object.geometry.getAttribute('color');if(ao){object.geometry.setAttribute('aircraftAO',ao);object.geometry.deleteAttribute('color');}
-        for(const material of materials){const m=material as T.MeshPhysicalMaterial;if(!prepared.has(m)){prepareAircraftSurface(m,!!ao);prepared.add(m);}if(m.transparent)m.depthWrite=false;for(const texture of [m.map,m.normalMap,m.roughnessMap,m.metalnessMap])if(texture){texture.anisotropy=Math.min(8,renderer?.capabilities.getMaxAnisotropy()??4);texture.needsUpdate=true;}}
+        for(const material of materials){const m=material as T.MeshPhysicalMaterial;if(!prepared.has(m)){prepareAircraftSurface(m,!!ao,['s6','gloster6','m67','mc72'].includes(id));prepared.add(m);}if(m.transparent)m.depthWrite=false;for(const texture of [m.map,m.normalMap,m.roughnessMap,m.metalnessMap])if(texture){texture.anisotropy=Math.min(8,renderer?.capabilities.getMaxAnisotropy()??4);texture.needsUpdate=true;}}
       }});
       for(const [source,material] of upgraded)if(source!==material)source.dispose();
       if(id==='redwing'&&typeof document!=='undefined'){this.instruments=new CockpitInstruments();gltf.scene.add(this.instruments.root);}
-      for(const pivot of this.propellers){hubFasteners(id,pivot);const blur=new T.Mesh(new T.RingGeometry(.16,plane.propellerRadius,64),new T.MeshBasicMaterial({color:0xc6b487,transparent:true,opacity:0,depthWrite:false,side:T.DoubleSide}));blur.position.z=-.025*plane.propellerDirection;pivot.add(blur);this.blurs.push(blur);}
+      for(const pivot of this.propellers){
+        hubFasteners(id,pivot);
+        const blades=pivot.children.filter((part):part is T.Mesh=>
+          part instanceof T.Mesh&&/propeller blade|wooden blade|wooden propeller/.test(part.name.replaceAll('_',' ').toLowerCase()));
+        if(!blades.length)continue;
+        const replacements=new Map<T.MeshStandardMaterial,T.MeshStandardMaterial>();
+        for(const blade of blades){
+          const clone=(source:T.Material)=>{
+            if(!(source instanceof T.MeshStandardMaterial))return source;
+            let material=replacements.get(source);
+            if(!material){
+              material=source.clone();
+              material.onBeforeCompile=source.onBeforeCompile;
+              material.customProgramCacheKey=source.customProgramCacheKey;
+              material.alphaHash=true;
+              replacements.set(source,material);
+            }
+            return material;
+          };
+          blade.material=Array.isArray(blade.material)?blade.material.map(clone):clone(blade.material);
+        }
+        const disc=new T.Mesh(new T.RingGeometry(.14,plane.propellerRadius,64),new T.ShaderMaterial({
+          uniforms:{amount:{value:0},tint:{value:new T.Color(id==='m5'?0x77614b:0x8c9090)}},
+          vertexShader:`varying vec2 discUV;
+           #include <common>
+           #include <logdepthbuf_pars_vertex>
+           void main(){
+            discUV=uv;
+            gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+            #include <logdepthbuf_vertex>
+           }`,
+          fragmentShader:`varying vec2 discUV;
+           uniform float amount;uniform vec3 tint;
+           #include <logdepthbuf_pars_fragment>
+           void main(){
+            #include <logdepthbuf_fragment>
+            float radius=length(discUV-.5)*2.;
+            float bladeSweep=smoothstep(.13,.42,radius)*(1.-smoothstep(.86,1.,radius));
+            float tipSweep=smoothstep(.78,.90,radius)*(1.-smoothstep(.91,1.,radius));
+            float profile=bladeSweep*(.74+.26*tipSweep);
+            gl_FragColor=vec4(tint,amount*profile);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+           }`,
+          transparent:true,depthWrite:false,side:T.DoubleSide,forceSinglePass:true,
+        }));
+        disc.visible=false;
+        pivot.add(disc);
+        this.rotors.push({disc,blades,materials:[...replacements.values()]});
+      }
+      const retainedMaterials=new Set<T.Material>();
+      gltf.scene.traverse(object=>{
+        if(object instanceof T.Mesh)for(const material of Array.isArray(object.material)?object.material:[object.material])retainedMaterials.add(material);
+      });
+      for(const material of prepared)if(!retainedMaterials.has(material))material.dispose();
+      this.riggingSockets=gltf.scene.getObjectByName('RiggingSockets');
       this.cacheNightMaterials();this.isLoading=false;this.assetStatus=`${plane.name} / GLB`;return true;
     }catch{if(request===this.request){this.isLoading=false;this.assetStatus=`${plane.name} 程序外形（模型未加载）`;}return false;}
   }
@@ -128,9 +193,24 @@ export class AircraftModel {
     this.instruments?.setNightness(n);
   }
   update(dt:number,throttle:number,roll:number,pitch:number,yaw:number,airspeed=0,airborne=false,stopped=false){
+    const previousSpeed=this.rotor.angularSpeed;
     const rotationSpeed=this.rotor.update(dt,throttle,airspeed,airborne,stopped,this.aircraftId);
-    for(const pivot of this.propellers)pivot.rotation.z+=dt*rotationSpeed*(typeof pivot.userData.rotation_direction==='number'?pivot.userData.rotation_direction:getAircraft(this.aircraftId).propellerDirection);
-    for(const blur of this.blurs){const amount=Math.max(0,Math.min(1,(rotationSpeed-45)/130));blur.material.opacity=amount*.08;blur.visible=amount>0;}
+    if(dt>0)this.frameInterval+=(dt-this.frameInterval)*(1-Math.exp(-dt*12));
+    const angle=dt*(previousSpeed+rotationSpeed)*.5;
+    for(const pivot of this.propellers){
+      const direction=pivot.userData.rotation_direction??getAircraft(this.aircraftId).propellerDirection;
+      if(angle)pivot.rotation.z=(pivot.rotation.z+angle*direction)%(Math.PI*2);
+    }
+    for(const {disc,blades,materials} of this.rotors){
+      const blur=propellerBlur(rotationSpeed,this.frameInterval,blades.length);
+      disc.material.uniforms.amount.value=blur*.32;
+      disc.visible=blur>.001;
+      for(const material of materials)material.opacity=1-blur;
+      for(const blade of blades){
+        blade.visible=blur<.995;
+        blade.castShadow=blur<.5;
+      }
+    }
     this.ailerons.forEach((object,i)=>object.rotation.x=(i===0?1:-1)*roll*.25);
     if(this.elevator)this.elevator.rotation.x=-pitch*.25;if(this.rudder)this.rudder.rotation.y=-yaw*.25;
   }

@@ -9,7 +9,7 @@ import type {SettlementLayout} from './SettlementLayout.ts';
 export function buildHarborDetail(d:IslandDefinition,layout:SettlementLayout){
  const parts:T.BufferGeometry[]=[],rng=random(d.seed+908),matrix=new T.Matrix4(),q=new T.Quaternion(),scale=new T.Vector3(),point=new T.Vector3();
  const add=(geo:T.BufferGeometry,color:number,x:number,y:number,z:number,angle:number,sx=1,sy=1,sz=1)=>{
-  const count=geo.attributes.position.count,c=new T.Color(color),colors=new Float32Array(count*3);for(let i=0;i<count;i++)colors.set([c.r,c.g,c.b],i*3);
+  const count=geo.attributes.position.count,c=new T.Color(color),colors=new Float32Array(count*3);for(let i=0;i<colors.length;i+=3){colors[i]=c.r;colors[i+1]=c.g;colors[i+2]=c.b;}
   geo.setAttribute('color',new T.BufferAttribute(colors,3));geo.deleteAttribute('uv');q.setFromAxisAngle(new T.Vector3(0,1,0),angle);matrix.compose(point.set(x,y,z),q,scale.set(sx,sy,sz));geo.applyMatrix4(matrix);const part=geo.index?geo.toNonIndexed():geo;if(part!==geo)geo.dispose();parts.push(part);
  };
  let decorated=0;
@@ -21,9 +21,32 @@ export function buildHarborDetail(d:IslandDefinition,layout:SettlementLayout){
   // Small balcony boxes, glazed storefront boards and striped canvas carry detail where a low pass sees it.
   const front=p.depth*.53,canopyColor=(d.id==='town'?[0x628c84,0xad624c,0xc9964e]:[0x74837d,0x998764,0x687e86])[decorated%3];
   if(p.kind!=='HouseFisher'){
+   // Sloping canvas sags between the wall rail and outer roller. The hem follows
+   // a scalloped profile, visible in silhouette against sunlit shop fronts.
+   const depth=1.62,back=front-.10;
    for(let stripe=0;stripe<8;stripe++){
-    box(-2.1+stripe*.6,3.15,front+.65,.60,.16,1.6,stripe%2?0xd9cfad:canopyColor);
-    box(-2.1+stripe*.6,2.93,front+1.4,.60,.45,.10,stripe%2?0xd9cfad:canopyColor);
+    const tint=stripe%2?0xd9cfad:canopyColor;
+    const fabric=new T.BoxGeometry(.6,.052,depth,1,1,6);
+    const pos=fabric.attributes.position;
+    for(let i=0;i<pos.count;i++){
+     const t=pos.getZ(i)/depth+.5;
+     pos.setY(i,pos.getY(i)-.43*t-.12*Math.sin(Math.PI*t));
+    }
+    fabric.computeVertexNormals();
+    add(fabric,tint,...local(-2.1+stripe*.6,3.60,back+depth*.5),p.angle);
+    const hem=new T.BoxGeometry(.6,.24,.048,6,1,1),hemPos=hem.attributes.position;
+    for(let i=0;i<hemPos.count;i++)if(hemPos.getY(i)<0){
+     hemPos.setY(i,hemPos.getY(i)-.095*Math.cos(Math.PI*hemPos.getX(i)/.6));
+    }
+    hem.computeVertexNormals();
+    add(hem,tint,...local(-2.1+stripe*.6,3.05,back+depth),p.angle);
+   }
+   box(0,3.57,back,4.94,.13,.13,0x665850);
+   box(0,3.15,back+depth-.05,4.94,.10,.10,0x6e6052);
+   for(const side of [-1,1]){
+    const rise=.56,reach=1.55;
+    const brace=new T.BoxGeometry(.075,.075,Math.hypot(rise,reach)).rotateX(-Math.atan2(rise,reach));
+    add(brace,0x564f43,...local(side*2.27,3.10-rise/2,back+reach/2),p.angle);
    }
    box(p.width*.29,2.35,front+.2,1.6,.95,.22,0x5c7168);box(p.width*.29,2.35,front+.34,1.25,.08,.03,0xd7c292);
   }

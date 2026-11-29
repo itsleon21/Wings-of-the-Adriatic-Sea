@@ -7,7 +7,7 @@ export class PackedSunShadows{
  private targets=[0,1,2].map(()=>new T.WebGLRenderTarget(2048,2048,{minFilter:T.NearestFilter,magFilter:T.NearestFilter,type:T.UnsignedByteType,depthBuffer:true,stencilBuffer:false}));
  private cameras=[new T.OrthographicCamera(-70,70,70,-70,.5,500),new T.OrthographicCamera(-1400,1400,1400,-1400,.5,5000),new T.OrthographicCamera(-14,14,14,-14,.5,200)];
  private depth=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,side:T.DoubleSide});
- readonly uniforms={packedSunNear:{value:this.targets[0].texture},packedSunFar:{value:this.targets[1].texture},packedNearMatrix:{value:new T.Matrix4()},packedFarMatrix:{value:new T.Matrix4()},packedFocus:{value:new T.Vector3()},packedEnabled:{value:1},airSun:{value:new T.Vector3()},airColor:{value:new T.Color()},airWarmth:{value:0}};
+ readonly uniforms={packedShadowSize:{value:2048},packedSunNear:{value:this.targets[0].texture},packedSunFar:{value:this.targets[1].texture},packedNearMatrix:{value:new T.Matrix4()},packedFarMatrix:{value:new T.Matrix4()},packedFocus:{value:new T.Vector3()},packedEnabled:{value:1},airSun:{value:new T.Vector3()},airColor:{value:new T.Color()},airWarmth:{value:0}};
  private aircraft?:T.Object3D;private aircraftFocus=new T.Vector3();private aircraftDirty=true;private aircraftMatrix=new T.Matrix4();
  setAircraft(root:T.Object3D){this.aircraft=root;this.aircraftDirty=true;}
  get seaCloudUniforms(){const u=this.uniforms as unknown as Record<string,T.IUniform>;return {cloudShadowMap:u.cloudShadowMap,cloudDrift:u.cloudDrift,cloudCover:u.cloudCover};}
@@ -39,21 +39,22 @@ vec4 packedWorld=vec4(transformed,1.);
 packedWorld=instanceMatrix*packedWorld;
 #endif
 vPackedWorld=(modelMatrix*packedWorld).xyz;`);
-   shader.fragmentShader=`varying vec3 vPackedWorld;varying vec3 vPackedNormal;uniform sampler2D packedSunNear;uniform sampler2D packedSunFar;uniform mat4 packedNearMatrix;uniform mat4 packedFarMatrix;uniform vec3 packedFocus;uniform float packedEnabled;uniform sampler2D packedAircraft;uniform mat4 packedAircraftMatrix;uniform float packedAircraftEnabled;uniform vec3 packedAircraftFocus;uniform sampler2D cloudShadowMap;uniform float cloudCover;uniform vec2 cloudDrift;uniform float cloudEnabled;uniform vec2 cloudSun;uniform vec3 airSun;uniform vec3 airColor;uniform float airWarmth;
+   shader.fragmentShader=`varying vec3 vPackedWorld;varying vec3 vPackedNormal;uniform float packedShadowSize;
+uniform sampler2D packedSunNear;uniform sampler2D packedSunFar;uniform mat4 packedNearMatrix;uniform mat4 packedFarMatrix;uniform vec3 packedFocus;uniform float packedEnabled;uniform sampler2D packedAircraft;uniform mat4 packedAircraftMatrix;uniform float packedAircraftEnabled;uniform vec3 packedAircraftFocus;uniform sampler2D cloudShadowMap;uniform float cloudCover;uniform vec2 cloudDrift;uniform float cloudEnabled;uniform vec2 cloudSun;uniform vec3 airSun;uniform vec3 airColor;uniform float airWarmth;
 float packedShadowUV(sampler2D map,vec3 p,float bias){if(any(lessThan(p,vec3(0.)))||any(greaterThan(p,vec3(1.))))return 1.;// A fixed world-space bias avoids discontinuous receiver derivatives at triangulated facade edges.
 // Interpolate comparison results, never packed RGBA depth. This removes texel-sized steps.
-vec2 pixel=p.xy*2048.-.5,origin=floor(pixel),f=fract(pixel);float sum=0.;
+vec2 pixel=p.xy*packedShadowSize-.5,origin=floor(pixel),f=fract(pixel);float sum=0.;
 for(int y=0;y<2;y++)for(int x=0;x<2;x++){
- vec2 offset=vec2(float(x),float(y)),uv=(origin+offset+.5)/2048.;vec4 v=texture2D(map,uv);
+ vec2 offset=vec2(float(x),float(y)),uv=(origin+offset+.5)/packedShadowSize;vec4 v=texture2D(map,uv);
  float d=dot(v,vec4(.99609375,.0038909912109375,.00001519918441772461,.000000059604644775390625));
  float w=(x==0?1.-f.x:f.x)*(y==0?1.-f.y:f.y);sum+=step(p.z-bias,d)*w;
 }return sum;}
 float softPackedShadow(sampler2D map,mat4 matrix,vec3 world,float bias){
  vec3 p=(matrix*vec4(world,1.)).xyz;if(any(lessThan(p,vec3(0.)))||any(greaterThan(p,vec3(1.))))return 1.;
  // Four bilinear PCF taps cover a stable 3x3 footprint without screen-space randomness.
- vec2 footprint=clamp(fwidth(p.xy)*2048.,vec2(1.5),vec2(3.5));
+ vec2 footprint=clamp(fwidth(p.xy)*packedShadowSize,vec2(1.5),vec2(3.5));
  float sum=0.;for(int y=0;y<2;y++)for(int x=0;x<2;x++){
- vec2 offset=(vec2(float(x),float(y))-.5)*footprint/2048.;
+ vec2 offset=(vec2(float(x),float(y))-.5)*footprint/packedShadowSize;
  sum+=packedShadowUV(map,p+vec3(offset,0.),bias);
  }return sum*.25;}
 
@@ -83,9 +84,17 @@ if(packedAircraftEnabled>.5&&distance(vPackedWorld,packedAircraftFocus)<36.){
 vec3 cloudLayers=texture2D(cloudShadowMap,(vPackedWorld.xz-vPackedWorld.y*cloudSun-cloudDrift)/22000.+.5).rgb;
 float cloudShade=cloudCover<.38?cloudLayers.r*cloudCover/.38:cloudCover<.62?mix(cloudLayers.r,cloudLayers.g,smoothstep(.38,.62,cloudCover)):mix(cloudLayers.g,cloudLayers.b,smoothstep(.62,.97,cloudCover));
 if(isnan(packedVisibility)||isinf(packedVisibility))packedVisibility=1.;
-packedVisibility=mix(1.,packedVisibility,packedEnabled*.94)*(1.-cloudShade*.48*cloudEnabled);reflectedLight.directDiffuse*=packedVisibility;reflectedLight.directSpecular*=packedVisibility;`);
+packedVisibility=mix(1.,packedVisibility,packedEnabled*.94)*(1.-cloudShade*(.48+.20*airWarmth)*cloudEnabled);reflectedLight.directDiffuse*=packedVisibility;reflectedLight.directSpecular*=packedVisibility;`);
   };m.needsUpdate=true;
  }});}
+ setResolution(size:number){
+  if(size===this.uniforms.packedShadowSize.value)return;
+  this.uniforms.packedShadowSize.value=size;
+  for(const target of this.targets)target.setSize(size,size);
+  this.nearFocus.set(Infinity,0,0);
+  this.farFocus.set(Infinity,0,0);
+  this.aircraftDirty=true;
+ }
  update(renderer:T.WebGLRenderer,scene:T.Scene,focus:T.Vector3,direction:T.Vector3,dt:number,dynamic=true){
   if(this.shadowDirection.distanceToSquared(direction)>.000025){this.aircraftDirty=true;this.farFocus.set(Infinity,0,0);this.nearFocus.set(Infinity,0,0);this.shadowDirection.copy(direction);}
   if(this.cloudsDirty||this.cloudDirection.distanceToSquared(direction)>.0064){this.rebuildCloudShadows(direction);this.cloudsDirty=false;}
@@ -117,7 +126,7 @@ packedVisibility=mix(1.,packedVisibility,packedEnabled*.94)*(1.-cloudShade*.48*c
    const camera=this.cameras[i],distance=i===0?250:i===1?2500:100,center=i===2?this.aircraftFocus:focus;
    camera.position.copy(center).addScaledVector(direction,distance);camera.lookAt(center);camera.updateMatrixWorld();
    // Quantize light-space translation so small camera motion cannot crawl through shadow texels.
-   const texel=(camera.right-camera.left)/2048;
+   const texel=(camera.right-camera.left)/this.uniforms.packedShadowSize.value;
    const worldOrigin=new T.Vector3().applyMatrix4(camera.matrixWorldInverse),shift=new T.Vector3((worldOrigin.x-Math.round(worldOrigin.x/texel)*texel),(worldOrigin.y-Math.round(worldOrigin.y/texel)*texel),0);shift.applyQuaternion(camera.quaternion);camera.position.add(shift);camera.updateMatrixWorld();
    (i===0?this.uniforms.packedNearMatrix:i===1?this.uniforms.packedFarMatrix:airUniforms.packedAircraftMatrix).value.copy(bias).multiply(camera.projectionMatrix).multiply(camera.matrixWorldInverse);
    const proxies=new Map<T.Mesh,T.BufferGeometry>();

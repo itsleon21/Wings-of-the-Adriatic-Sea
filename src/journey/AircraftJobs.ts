@@ -1,7 +1,13 @@
-import {allLandforms} from '../world/WorldConfig.ts';
+import {harborRoutePoint} from '../world/Moorings.ts';
 export interface JobStop {name:string;island:string;altitude:number;minKmh?:number;maxKmh?:number}
 export interface AviationJob {id:string;from:string;to:string;title:string;detail:string;via?:string;aircraft?:string;stops?:JobStop[];limit?:number}
 const stop=(island:string,name:string,altitude=150,minKmh?:number,maxKmh?:number):JobStop=>({island,name,altitude,minKmh,maxKmh});
+export const clubActivities:AviationJob[]=[
+ {id:'packet-ferry',from:'harbor',to:'hotel',title:'赶上去酒店的末班船',detail:'领取邮袋后，循航标在酒店班船旁80米内着水减速至32 km/h以下交邮，也可直接在花园酒店栈桥交付。'},
+ {id:'sunset-card',from:'harbor',to:'hotel',title:'酒店的晚霞明信片',detail:'17至20时，在酒店1500米内按 P 取景，把酒店拍进画面。观光艇同时入镜可获得特别题注。靠泊酒店交片。'},
+ {id:'escort-flyingboat',aircraft:'m5',from:'harbor',to:'hotel',title:'双翼同行',detail:'白天从港口基地出发，循航标寻找往返花园酒店的 S.56。在距它25至180米处同向伴航12秒，再到酒店靠泊。'},
+ {id:'bay-festival',from:'town',to:'town',title:'风车湾水上飞行节',detail:'飞过开幕航标，完成定点着水，滑行至水上标，再起飞通过冲刺门，返回小镇领奖。'},
+];
 export const aircraftJobs:AviationJob[]=[
  {id:'rw-supply',aircraft:'redwing',from:'harbor',to:'lighthouse',title:'守灯人的急需补给',detail:'从港口带上补给，飞过灯塔外海确认点，最后在灯塔栈桥靠泊交付。',stops:[stop('lighthouse','灯塔补给确认点',140)]},
  {id:'rw-patrol',aircraft:'redwing',from:'harbor',to:'harbor',title:'隐湾海岸巡护',detail:'巡查松林岛和隐秘海湾的外海，依次飞近两个巡护点，再回港提交记录。',stops:[stop('pine','松林外海巡护',160),stop('cove','隐湾巡护',130)]},
@@ -13,4 +19,4 @@ export const aircraftJobs:AviationJob[]=[
  {id:'mc-slalom',aircraft:'mc72',from:'coral',to:'coral',title:'群岛穿梭计时',detail:'空中用时5分钟内，依次飞过小镇、松林、珊瑚三个检查点，再返回珊瑚栈桥。',limit:300,stops:[stop('town','转向点一',200),stop('pine','转向点二',240),stop('coral','转向点三',180)]},
  {id:'mc-climb',aircraft:'mc72',from:'coral',to:'coral',title:'跃升与俯冲训练',detail:'依次通过珊瑚岛450米高点、灯塔外海180米低点、珊瑚岛300米返航点，最后靠泊珊瑚岛。',stops:[stop('coral','跃升高点',450),stop('lighthouse','低空俯冲点',180),stop('coral','返航高点',300)]}
 ];
-export function jobWaypoint(s:JobStop){const d=allLandforms.find(d=>d.id===s.island)!;return{name:s.name,position:{x:d.x+d.rx+350,y:s.altitude,z:d.z}};}
+export function jobWaypoint(s:JobStop){return{name:s.name,position:harborRoutePoint(s.island,s.altitude,950)};}

@@ -9,12 +9,12 @@ import {marineWindDirection,marineWindSpeed} from '../world/MarineWind.ts';
 export class WeatherEffects{
  private clouds:CloudVolumes;private cloudScene=new T.Scene();
  immersion=0;readonly rain:T.LineSegments;private opacity={value:0};private time={value:0};private wind={value:.2};private rainVelocity={value:new T.Vector3(0,-32,0)};private rainTravel={value:new T.Vector3()};
- constructor(scene:T.Scene){this.clouds=new CloudVolumes(this.cloudScene);this.rain=createRainStreaks(this.opacity,this.time,this.wind,this.rainVelocity,this.rainTravel);scene.add(this.rain);}
+ constructor(scene:T.Scene,seed?:number){this.clouds=new CloudVolumes(this.cloudScene,seed);this.rain=createRainStreaks(this.opacity,this.time,this.wind,this.rainVelocity,this.rainTravel);scene.add(this.rain);}
  createCloudPass(camera:T.PerspectiveCamera){return new CloudPass(this.cloudScene,camera,this.clouds);}
  cloudImmersionAt(position:T.Vector3){return this.clouds.immersion(position);}
  get cloudLayout(){return this.clouds.shadowLayout;}
  setLighting(_direction:T.Vector3,_color:T.Color,day:number,sunStrength=1,clock?:DaylightValues){this.clouds.setLighting(_direction,_color,day,sunStrength,clock);}
- update(dt:number,camera:T.Camera,rain:number,wind:number,weather:WeatherId='sunny',visibility=16000,velocity?:T.Vector3,overhead=false,gust=0){this.clouds.update(dt,rain,wind+gust*.6,weather,visibility);const target=this.clouds.immersion(camera.position);this.immersion+=(target-this.immersion)*(dt===0?1:1-Math.exp(-dt*4));this.time.value+=dt;this.opacity.value=rain;this.wind.value=wind;this.rainVelocity.value.copy(relativeRainVelocity(wind,velocity,overhead,gust));this.rainTravel.value.addScaledVector(this.rainVelocity.value,dt);this.rainTravel.value.set(T.MathUtils.euclideanModulo(this.rainTravel.value.x,110),T.MathUtils.euclideanModulo(this.rainTravel.value.y,65),T.MathUtils.euclideanModulo(this.rainTravel.value.z,110));this.rain.position.copy(camera.position);this.rain.visible=rain>.005;}
+ update(dt:number,camera:T.Camera,rain:number,wind:number,weather:WeatherId='sunny',visibility=16000,velocity?:T.Vector3,overhead=false,gust=0,hour=12){this.clouds.update(dt,rain,wind+gust*.6,weather,visibility,hour);const target=this.clouds.immersion(camera.position);this.immersion+=(target-this.immersion)*(dt===0?1:1-Math.exp(-dt*4));this.time.value+=dt;this.opacity.value=rain;this.wind.value=wind;this.rainVelocity.value.copy(relativeRainVelocity(wind,velocity,overhead,gust));this.rainTravel.value.addScaledVector(this.rainVelocity.value,dt);this.rainTravel.value.set(T.MathUtils.euclideanModulo(this.rainTravel.value.x,110),T.MathUtils.euclideanModulo(this.rainTravel.value.y,65),T.MathUtils.euclideanModulo(this.rainTravel.value.z,110));this.rain.position.copy(camera.position);this.rain.visible=rain>.005;}
  dispose(){this.clouds.dispose();this.rain.removeFromParent();this.rain.geometry.dispose();(this.rain.material as T.Material).dispose();}
 }
 

@@ -18,7 +18,7 @@ export function waterfrontPoint(d:IslandDefinition, angle:number, inland=0):Shor
  return{x,z,y:terrainHeight(d,x,z),nx,nz};
 }
 export function quayFingers(d:IslandDefinition){
- const town=d.id==='town',angles=town?[-2.12,-1.45,-.63]:[-2.73,-2.18,-1.62,-1.04,-.49];
+ const town=d.id==='town',angles=town?[-2.12,-1.45,-.63]:[-2.18,-1.62,-1.04,-.49];
  return angles.map(a=>{
   const p=waterfrontPoint(d,a,-3);
   // Follow the basin axis from each landing; local tangents would create a fan.

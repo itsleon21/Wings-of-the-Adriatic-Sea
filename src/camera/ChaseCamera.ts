@@ -8,7 +8,7 @@ export class ChaseCamera {
   private lastAnchor=new Vector3();private anchored=false;
   private lookYaw=0;private lookPitch=0;private desiredYaw=0;private desiredPitch=0;private movement=false;
   get view(){return cameraViews[this.index];}
-  lookAround(dx:number,dy:number){if(this.view.id!=='cockpit')return;this.desiredYaw=MathUtils.clamp(this.desiredYaw-dx*.004,-1.8,1.8);this.desiredPitch=MathUtils.clamp(this.desiredPitch-dy*.004,-.65,.8);}
+  lookAround(dx:number,dy:number){this.desiredYaw=this.view.id==='cockpit'?MathUtils.clamp(this.desiredYaw-dx*.004,-1.8,1.8):this.desiredYaw-dx*.004;this.desiredPitch=MathUtils.clamp(this.desiredPitch-dy*.004,-.65,.8);}
   recenter(){this.desiredYaw=this.desiredPitch=0;}
   setMovement(enabled:boolean){this.movement=enabled;}
 
@@ -60,6 +60,16 @@ export class ChaseCamera {
       }
       this.targetPosition.addScaledVector(this.forward,mode==='wide'?13:18);
       this.targetPosition.y+=1.4+MathUtils.clamp(flight.velocity.y*.06,-2,2);
+    }
+    const orbitBlend=immediate?1:1-Math.exp(-12*dt);
+    this.lookYaw=MathUtils.lerp(this.lookYaw,this.desiredYaw,orbitBlend);
+    this.lookPitch=MathUtils.lerp(this.lookPitch,this.desiredPitch,orbitBlend);
+    if(Math.abs(this.lookYaw)+Math.abs(this.lookPitch)>.0001){
+      this.desired.sub(anchor);
+      const radius=this.desired.length(),yaw=Math.atan2(this.desired.x,this.desired.z)+this.lookYaw;
+      const elevation=MathUtils.clamp(Math.asin(this.desired.y/radius)+this.lookPitch,-1.4,1.55);
+      this.desired.set(Math.sin(yaw)*Math.cos(elevation),Math.sin(elevation),Math.cos(yaw)*Math.cos(elevation)).multiplyScalar(radius).add(anchor);
+      this.targetPosition.lerp(anchor,Math.min(1,(Math.abs(this.lookYaw)+Math.abs(this.lookPitch))*2));
     }
     this.desired.y=Math.max(3,this.desired.y);this.camera.position.lerp(this.desired,immediate?1:1-Math.exp(-4*dt));
     // Lock attention onto the rendered aircraft during aerobatics; retain a level horizon.

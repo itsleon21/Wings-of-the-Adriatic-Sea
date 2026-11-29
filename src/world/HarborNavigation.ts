@@ -1,31 +1,137 @@
-import {harborLocal,townLocal} from './WorldConfig.ts';
 import * as T from 'three';
-import {allLandforms,terrainHeight,islands,hotelIsland,bayProfile} from './WorldConfig.ts';
-import {mooringSites} from './Moorings.ts';import {inTakeoffChannel} from './IslandDetails.ts';
-const step=80,size=151,origin=-6000;
-let mask:Uint8Array|undefined;const cached=new Map<string,T.CurvePath<T.Vector3>>(),reserved:T.Vector3[]=[];
-/** Conservative navigation grid is prepared during scene loading, never when dusk begins. */
-function waterGrid(){if(mask)return mask;mask=new Uint8Array(size*size);for(let iz=0;iz<size;iz++)for(let ix=0;ix<size;ix++){
- const x=origin+ix*step,z=origin+iz*step;
- if(Math.abs(x)>5840||z>5840||z< -5920)continue;
- if(mooringSites.some(m=>{const dx=x-m.berth.x,dz=z-m.berth.z;return Math.hypot(dx,dz)<115||Math.abs(dx*m.dz-dz*m.dx)<90&&dx*m.dx+dz*m.dz>-80&&dx*m.dx+dz*m.dz<600;}))continue;
- if(allLandforms.some(d=>[-23,23].some(dx=>[-23,23].some(dz=>terrainHeight(d,x+dx,z+dz)>-3))))continue;
- mask[iz*size+ix]=1;
- }return mask;}
-export function nightApproach(home:string,offshore:T.Vector3,slot:number,occupied:readonly {x:number;z:number}[]=[]){
- const key=home+'/'+slot,existing=cached.get(key);if(existing)return existing;
- const grid=waterGrid(),index=(p:T.Vector3)=>Math.round((p.z-origin)/step)*size+Math.round((p.x-origin)/step),start=index(offshore),from=new Int32Array(size*size).fill(-1),queue=[start];from[start]=start;
- for(let i=0;i<queue.length;i++){const at=queue[i],x=at%size,z=Math.floor(at/size);for(const [dx,dz] of[[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,-1],[1,-1],[-1,1]]){
-  const nx=x+dx,nz=z+dz,k=nz*size+nx;if(nx<0||nz<0||nx>=size||nz>=size||!grid[k]||from[k]>=0)continue;
-  if(dx&&dz&&(!grid[z*size+nx]||!grid[nz*size+x]))continue;from[k]=at;queue.push(k);
- }}
- const d=[...islands,hotelIsland].find(d=>d.id===home)!;
- const berth=mooringSites.find(m=>m.id===home)!;
- const bay=bayProfile(d);
- const candidates=queue.filter(k=>{const x=origin+k%size*step,z=origin+Math.floor(k/size)*step;return !allLandforms.some(land=>inTakeoffChannel(land,x,z,75))&&Math.hypot((x-d.x)/Math.max(d.rx,220),(z-d.z)/Math.max(d.rz,220))<2.2&&reserved.every(p=>Math.hypot(x-p.x,z-p.z)>75)&&occupied.every(p=>Math.hypot(x-p.x,z-p.z)>65);});
- const score=(k:number)=>{const x=origin+k%size*step,z=origin+Math.floor(k/size)*step,p=home==='harbor'?harborLocal(d,x,z):home==='town'?townLocal(d,x,z):{x,z},inBay=home==='harbor'||home==='town'?Math.hypot((p.x-d.x)/(d.rx*bay.rx),((p.z-d.z)-d.rz*bay.offset)/(d.rz*bay.rz))<1:false;return Math.hypot(x-berth.shoreX,z-berth.shoreZ)+(inBay?0:600);};
- candidates.sort((a,b)=>score(a)-score(b));if(!candidates.length)throw new Error('No safe night anchorage: '+home);
- const goal=candidates[0],points:T.Vector3[]=[];let at=goal;while(true){points.push(new T.Vector3(origin+at%size*step,0,origin+Math.floor(at/size)*step));if(at===start)break;at=from[at];}points.reverse();points.unshift(offshore.clone());
- const path=new T.CurvePath<T.Vector3>();for(let i=1;i<points.length;i++)if(points[i].distanceToSquared(points[i-1])>.001)path.add(new T.LineCurve3(points[i-1],points[i]));reserved.push(points.at(-1)!.clone());cached.set(key,path);return path;
-}
+import {allLandforms,harborLocal,islands,terrainHeight,townLocal} from './WorldConfig.ts';
+import {mooringSites} from './Moorings.ts';
+import {breakwaterLayout,inTakeoffChannel,quayFingers} from './IslandDetails.ts';
 export const wantsNightMooring=(hour:number)=>hour>=18||hour<6;
+
+/** Overnight slots sit behind the breakwater heads or beside a dedicated island jetty. */
+export function insideNightHarbor(home:string,x:number,z:number){
+ const island=islands.find(d=>d.id===home);
+ if(island&&(home==='town'||home==='harbor')){
+  const p=home==='town'?townLocal(island,x,z):harborLocal(island,x,z);
+  return Math.abs(p.x-island.x)<island.rx*.41&&p.z-island.z<island.rz*(home==='town'?.85:.70);
+ }
+ const jetty=mooringSites.find(site=>site.id===home)!;
+ return Math.hypot(x-jetty.x,z-jetty.z)<(home==='hotel'?360:380);
+}
+
+type NightSlot={home:string;cell:number;point:T.Vector3};
+const berthStep=40,berthSize=301;
+const berthOrigin=-6000;
+const blockedShipEdges=new Set<number>();
+const shipEdge=(a:number,b:number)=>Math.min(a,b)*berthSize*berthSize+Math.max(a,b);
+let slots:NightSlot[]|undefined,berthGrid:Uint8Array|undefined;
+const bayIslands=islands.filter(d=>d.id==='harbor'||d.id==='town');
+const bayWalls=bayIslands.flatMap(d=>breakwaterLayout(d).flatMap(arm=>arm.points.slice(1).map((end,i)=>({start:arm.points[i],end}))));
+const boatPiers=bayIslands.flatMap(d=>quayFingers(d).map(p=>({start:p,end:{x:p.x-p.nx*58,z:p.z-p.nz*58}})));
+const piers=[...bayWalls,...boatPiers,...mooringSites.map(s=>({start:{x:s.shoreX,z:s.shoreZ},end:s}))];
+const berthPoint=(cell:number)=>new T.Vector3(berthOrigin+cell%berthSize*berthStep,0,berthOrigin+Math.floor(cell/berthSize)*berthStep);
+function safeShipWater(x:number,z:number){
+ if(Math.abs(x)>5860||z< -5920||z>5860)return false;
+ for(const {start,end} of piers){
+  if(Math.abs(x-start.x)>280||Math.abs(z-start.z)>280)continue;
+  const dx=end.x-start.x,dz=end.z-start.z;
+  const along=T.MathUtils.clamp(((x-start.x)*dx+(z-start.z)*dz)/(dx*dx+dz*dz),0,1);
+  if(Math.hypot(x-start.x-along*dx,z-start.z-along*dz)<27)return false;
+ }
+ return [-23,23].every(dx=>[-23,23].every(dz=>allLandforms.every(land=>terrainHeight(land,x+dx,z+dz)<-2.5)));
+}
+function shipGrid(){
+ if(berthGrid)return berthGrid;
+ berthGrid=new Uint8Array(berthSize*berthSize);
+ for(let cell=0;cell<berthGrid.length;cell++){
+  const {x,z}=berthPoint(cell);
+  if(safeShipWater(x,z))berthGrid[cell]=1;
+ }
+ return berthGrid;
+}
+function shelteredSlots(){
+ if(slots)return slots;
+ slots=[];
+ for(const [cell,open] of shipGrid().entries()){
+  if(!open)continue;
+  const point=berthPoint(cell),{x,z}=point;
+  for(const site of mooringSites){
+   if(site.id==='cove'||!insideNightHarbor(site.id,x,z))continue;
+   if((site.id==='town'||site.id==='harbor')&&Math.hypot(x-site.shoreX,z-site.shoreZ)>islands.find(d=>d.id===site.id)!.rx*.63)continue;
+   if(mooringSites.some(berth=>Math.hypot(berth.berth.x-x,berth.berth.z-z)<85))continue;
+   if(allLandforms.some(land=>inTakeoffChannel(land,x,z,35)))continue;
+   slots.push({home:site.id,cell,point});
+  }
+ }
+ return slots;
+}
+
+export function clearShipPassage(a:T.Vector3,b:T.Vector3){
+ const samples=Math.max(1,Math.ceil(a.distanceTo(b)/12));
+ for(let i=1;i<=samples;i++){
+  const x=T.MathUtils.lerp(a.x,b.x,i/samples),z=T.MathUtils.lerp(a.z,b.z,i/samples);
+  if(!safeShipWater(x,z))return false;
+ }
+ return true;
+}
+
+export function prepareNightBerths(){shelteredSlots();}
+
+/** A route starts at the current ship position and ends at the closest available sheltered slot. */
+export function routeToNightBerth(position:T.Vector3,occupied:readonly T.Vector3[],allows:(point:T.Vector3)=>boolean){
+ const grid=shipGrid(),unavailable=new Uint8Array(grid.length);
+ const start=position.clone().setY(0);
+ const cellX=Math.round((start.x-berthOrigin)/berthStep),cellZ=Math.round((start.z-berthOrigin)/berthStep);
+ for(const berth of occupied){
+  const cx=Math.round((berth.x-berthOrigin)/berthStep),cz=Math.round((berth.z-berthOrigin)/berthStep);
+  for(let z=Math.max(0,cz-2);z<=Math.min(berthSize-1,cz+2);z++){
+   for(let x=Math.max(0,cx-2);x<=Math.min(berthSize-1,cx+2);x++){
+    const cell=z*berthSize+x;
+    if(berthPoint(cell).distanceToSquared(berth)<62*62)unavailable[cell]=1;
+   }
+  }
+ }
+ const candidates=shelteredSlots().filter(slot=>!unavailable[slot.cell]&&allows(slot.point))
+  .sort((a,b)=>a.point.distanceToSquared(start)-b.point.distanceToSquared(start));
+ const closest=candidates[0];
+ if(!closest)return;
+ const entries:number[]=[];
+ for(let range=1;range<=3&&!entries.length;range++){
+  for(let z=Math.max(0,cellZ-range);z<=Math.min(berthSize-1,cellZ+range);z++){
+   for(let x=Math.max(0,cellX-range);x<=Math.min(berthSize-1,cellX+range);x++){
+    const cell=z*berthSize+x,entry=berthPoint(cell);
+    if(grid[cell]&&!unavailable[cell]&&clearShipPassage(start,entry))entries.push(cell);
+   }
+  }
+ }
+ // Hull clearance is verified along each edge, including gaps between grid samples.
+ // Cache any failed edges and search again without that shortcut.
+ while(entries.length){
+  const from=new Int32Array(grid.length).fill(-1),queue=[...entries];
+  for(const cell of entries)from[cell]=cell;
+  for(let i=0;i<queue.length&&from[closest.cell]<0;i++){
+   const cell=queue[i],x=cell%berthSize,z=Math.floor(cell/berthSize);
+   for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,-1],[1,-1],[-1,1]]){
+    const nx=x+dx,nz=z+dz,next=nz*berthSize+nx;
+    if(nx<0||nz<0||nx>=berthSize||nz>=berthSize||!grid[next]||unavailable[next]||from[next]!==-1)continue;
+    if(dx&&dz&&(!grid[z*berthSize+nx]||!grid[nz*berthSize+x]))continue;
+    if(blockedShipEdges.has(shipEdge(cell,next)))continue;
+    from[next]=cell;queue.push(next);
+   }
+  }
+  const slot=candidates.find(candidate=>from[candidate.cell]>=0);
+  if(!slot)return;
+  const cells:number[]=[];
+  let blocked=false;
+  for(let cell=slot.cell;;cell=from[cell]){
+   cells.push(cell);
+   const parent=from[cell];
+   if(parent===cell)break;
+   if(!clearShipPassage(berthPoint(parent),berthPoint(cell))){
+    blockedShipEdges.add(shipEdge(parent,cell));blocked=true;
+   }
+  }
+  if(blocked)continue;
+  const points=[start,...cells.reverse().map(berthPoint)],path=new T.CurvePath<T.Vector3>();
+  for(let i=1;i<points.length;i++){
+   if(points[i-1].distanceToSquared(points[i])>.001)path.add(new T.LineCurve3(points[i-1],points[i]));
+  }
+  return {path,home:slot.home,point:slot.point};
+ }
+}

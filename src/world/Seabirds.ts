@@ -1,6 +1,11 @@
 import * as T from 'three';
 import {harbor,islands} from './WorldConfig.ts';
-/** Two small flocks glide and flap with distinct phases. One draw, no transparent feather cards. */
+const coral=islands.find(island=>island.id==='coral')!;
+const coralFlocks=[
+ {x:-.86,z:.22,height:29,radius:70,speed:.085},
+ {x:.78,z:.52,height:46,radius:104,speed:-.067},
+ {x:.25,z:-1.05,height:72,radius:135,speed:.059},
+];
 export class Seabirds{
  readonly mesh:T.InstancedMesh;private dummy=new T.Object3D();private time=0;
  constructor(){
@@ -13,12 +18,23 @@ export class Seabirds{
   const material=new T.MeshStandardMaterial({color:0xe0d9c1,roughness:.9,side:T.DoubleSide});
   material.onBeforeCompile=shader=>{shader.uniforms.birdTime={get value(){return mesh.userData.time??0;}};shader.vertexShader='uniform float birdTime;\n'+shader.vertexShader;shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
    float phase=instanceMatrix[3].x*.17;transformed.y+=pow(abs(position.x)/1.7,1.4)*sin(birdTime*4.6+phase)*.45;`);};
-  const mesh=this.mesh=new T.InstancedMesh(geo,material,24);mesh.name='Harbor and lighthouse / circling seabirds';mesh.frustumCulled=false;this.update(0);
+  const mesh=this.mesh=new T.InstancedMesh(geo,material,24+coralFlocks.length*8);mesh.name='Coastal and coral seabird flocks';mesh.frustumCulled=false;this.update(0);
  }
  update(dt:number){this.time+=dt;this.mesh.userData.time=this.time;
   for(let i=0;i<this.mesh.count;i++){
    const d=i<16?harbor:islands[2],a=this.time*(.055+(i%4)*.004)+i*2.399,r=85+(i%6)*18,cx=d.x+(i<16?-80:0),cz=d.z+(i<16?d.rz*.65:50),h=i<16?55:210;
-   this.dummy.position.set(cx+Math.cos(a)*r,h+Math.sin(a*.7+i)*12,cz+Math.sin(a)*r);this.dummy.rotation.set(0,-a,Math.sin(a+i)*.12);this.dummy.scale.setScalar(.9+(i%3)*.15);this.dummy.updateMatrix();this.mesh.setMatrixAt(i,this.dummy.matrix);
+   if(i<24){
+    this.dummy.position.set(cx+Math.cos(a)*r,h+Math.sin(a*.7+i)*12,cz+Math.sin(a)*r);
+    this.dummy.rotation.set(0,-a,Math.sin(a+i)*.12);
+   }else{
+    const member=(i-24)%8,flock=coralFlocks[Math.floor((i-24)/8)];
+    const phase=this.time*flock.speed+member*.19+flock.x;
+    const radius=flock.radius+12*Math.sin(member*2.4);
+    this.dummy.position.set(coral.x+flock.x*coral.rx+radius*Math.cos(phase),
+     flock.height+5*Math.sin(phase+member),coral.z+flock.z*coral.rz+radius*.69*Math.sin(phase));
+    this.dummy.rotation.set(0,Math.atan2(Math.sin(phase)*flock.speed,-.69*Math.cos(phase)*flock.speed),.12*Math.sign(flock.speed));
+   }
+   this.dummy.scale.setScalar(.9+(i%3)*.15);this.dummy.updateMatrix();this.mesh.setMatrixAt(i,this.dummy.matrix);
   }this.mesh.instanceMatrix.needsUpdate=true;
  }
 }

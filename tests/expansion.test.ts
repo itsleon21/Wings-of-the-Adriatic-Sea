@@ -48,3 +48,11 @@ test('automatic day-night cycle completes in 24 active minutes independently of 
 });
 
 test('sixty active real seconds advance exactly one game hour, with midnight wrap',()=>{const c=new TimeOfDay('night');c.update(60,true);assert.ok(Math.abs(c.hour)<1e-8);const before=c.hour;c.update(60,false);assert.equal(c.hour,before);});
+
+test('fresh flight starts at 08:00 and explicit dawn and noon presets keep their own hours',()=>{
+ const clock=new TimeOfDay();
+ assert.equal(clock.current.label,'08:00');
+ assert.equal(clock.selection,'morning');
+ assert.equal(new TimeOfDay('noon').hour,12);
+ assert.ok(new TimeOfDay('morning').hour<7);
+});

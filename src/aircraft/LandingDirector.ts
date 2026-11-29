@@ -50,7 +50,11 @@ export function planTaskLanding(position:T.Vector3,target:LandingDestination,cle
  const outward=target.outward?.clone().normalize()??position.clone().sub(target.position).setY(0).normalize();
  if(outward.lengthSq()<.5)outward.set(0,0,1);
  const distance=T.MathUtils.clamp(Math.max(30,position.y)/.045,650,2000);
- for(const offset of [0,-.25,.25,-.5,.5,-.8,.8,-1.2,1.2,-1.6,1.6,-2.2,2.2,Math.PI])for(const standOff of [500,320,750]){
+ const bearing=Math.atan2(position.x-target.position.x,position.z-target.position.z)-Math.atan2(outward.x,outward.z);
+ const offsets=[0,-.25,.25,-.5,.5,-.8,.8,-1.2,1.2,-1.6,1.6,-2.2,2.2,Math.PI];
+ const cost=(offset:number)=>Math.abs(Math.atan2(Math.sin(bearing-offset),Math.cos(bearing-offset)))+.45*Math.abs(offset);
+ offsets.sort((a,b)=>cost(a)-cost(b));
+ for(const offset of offsets)for(const standOff of [500,320,750]){
   const away=outward.clone().applyAxisAngle(new T.Vector3(0,1,0),offset);
   const touchdown=target.position.clone().addScaledVector(away,target.rescue?300:standOff).setY(0);
   const forward=away.clone().negate(),right=new T.Vector3(-forward.z,0,forward.x);
@@ -115,7 +119,7 @@ export class LandingDirector{
    if(flight.state!=='AIRBORNE'){
     this.root.visible=true;this.corridor.visible=false;
     this.taxiClock-=dt;
-    if(!this.taxiRoute||this.taxiClock<=0){this.taxiRoute=waterTaxiRoute(flight.position,goal,clear);this.taxiClock=3;}
+    if(this.taxiClock<=0){this.taxiRoute=waterTaxiRoute(flight.position,goal,clear);this.taxiClock=3;}
     const path=this.taxiRoute;
     if(!path){this.taxi.visible=false;this.navigationPoint={name:target.name,position:goal.clone()};this.message='前方水道受阻 · 减速并沿开阔水面绕行';return;}
     let nearest=0;
@@ -160,8 +164,12 @@ export class LandingDirector{
   if(target){
    this.setTaxi(plan.touchdown,target.position,wave,plan.taxiPath);
    const entry=plan.touchdown.clone().addScaledVector(forward,-plan.distance);entry.y=plan.distance*plan.slope;
-   this.navigationPoint=Math.abs(lateral)>90||remaining<0||remaining>plan.distance+150?
-    {name:'任务降落 · 进近入口',position:entry}:{name:'任务降落 · 接水区',position:plan.touchdown.clone()};
+   const join=Math.min(plan.distance,Math.max(220,remaining-Math.max(220,flight.groundSpeed*8)));
+   const intercept=plan.touchdown.clone().addScaledVector(forward,-join).setY(join*plan.slope);
+   const trackError=Math.abs(Math.atan2(Math.sin(flight.groundTrack-plan.heading),Math.cos(flight.groundTrack-plan.heading)));
+   this.navigationPoint=remaining<0||remaining>plan.distance+150||trackError>1.25&&remaining<450?
+    {name:'任务降落 · 进近入口',position:entry}:Math.abs(lateral)>45&&remaining>300?
+    {name:'任务降落 · 切入下滑线',position:intercept}:{name:'任务降落 · 接水区',position:plan.touchdown.clone()};
   }else this.navigationPoint=undefined;
   const headingError=Math.abs(Math.atan2(Math.sin(flight.heading-plan.heading),Math.cos(flight.heading-plan.heading)));
   const profile=landingProfile(flight.tuning.id);
@@ -170,6 +178,16 @@ export class LandingDirector{
    flight.altitude<profile.flareHeight?'拉平接水 · 机翼保持水平':
    heightError>12?'高于下滑路径 · 适当收油，平缓下降':heightError< -12?'低于下滑路径 · 适当加油减缓下降':
    '沿光框平稳下降 · 接水区 '+Math.round(remaining)+' m';
+  if(target&&this.navigationPoint){
+   const aim=this.navigationPoint.position;
+   const desired=Math.atan2(flight.position.x-aim.x,flight.position.z-aim.z);
+   const correction=Math.atan2(Math.sin(desired-flight.groundTrack),Math.cos(desired-flight.groundTrack));
+   const degrees=Math.round(Math.abs(correction)*180/Math.PI);
+   const distance=Math.round(Math.hypot(aim.x-flight.position.x,aim.z-flight.position.z));
+   if(remaining<0)this.message='已越过接水区 · 加油复飞，返回入口';
+   else if(degrees>12||this.navigationPoint.name.includes('入口'))this.message=(degrees>12?(correction>0?'左转 ':'右转 ')+degrees+'°':'保持航迹')+' · '+this.navigationPoint.name.split(' · ')[1]+' '+distance+' m';
+   else if(advice.tone==='danger'||!advice.speedGood)this.message=advice.title+' · 目标 '+profile.minKmh+'–'+profile.maxKmh+' km/h';
+  }
  }
  private setTaxi(from:T.Vector3,to:T.Vector3,wave:(x:number,z:number)=>number,path?:T.Vector3[]){
   const points=(path??[from,to]).map(p=>new T.Vector3(p.x,wave(p.x,p.z)+.65,p.z));

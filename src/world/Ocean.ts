@@ -30,9 +30,9 @@ export class Ocean {
   // The water samples a blurred mip chain, so resolving an MSAA mirror is redundant.
   this.mesh=new Reflector(seaGeometry,{textureWidth:768,textureHeight:768,multisample:0,clipBias:.001,shader:{name:'Adriatic sea',uniforms:T.UniformsUtils.merge([{
    color:{value:new T.Color(0xffffff)},tDiffuse:{value:null},textureMatrix:{value:new T.Matrix4()},
-   storm:{value:new T.Vector4(.25,0,3800,16000)},beacon:{value:new T.Vector4()},harborLights:{value:Array.from({length:4},()=>new T.Vector4())},beaconDirection:{value:new T.Vector3(0,-.17,-.98)},dayGain:{value:1},sunStrength:{value:1},time:{value:0},noiseMap:{value:this.noiseMap},shoreMap:{value:this.shoreMap},
+   storm:{value:new T.Vector4(.25,0,3800,16000)},beacon:{value:new T.Vector4()},harborLights:{value:Array.from({length:4},()=>new T.Vector4())},jettyLights:{value:[new T.Vector4(),new T.Vector4()]},beaconDirection:{value:new T.Vector3(0,-.17,-.98)},dayGain:{value:1},sunStrength:{value:1},time:{value:0},noiseMap:{value:this.noiseMap},shoreMap:{value:this.shoreMap},
    islands:{value:shoreDomains.map(({island,rx,rz})=>new T.Vector4(island.x,island.z,rx,rz))},
-   sun:{value:new T.Vector3(-.52,.64,.56).normalize()},moon:{value:new T.Vector3(1,0,0)},moonIllumination:{value:1},sunColor:{value:new T.Color(0xffefd9)},fogColor:{value:new T.Color(0x86aebc)},reflectionEnabled:{value:1},
+   sun:{value:new T.Vector3(-.52,.64,.56).normalize()},moon:{value:new T.Vector3(1,0,0)},moonlight:{value:0},sunColor:{value:new T.Color(0xffefd9)},fogColor:{value:new T.Color(0x86aebc)},reflectionEnabled:{value:1},
   }]),vertexShader:`
    #include <common>
    #include <logdepthbuf_pars_vertex>
@@ -51,7 +51,7 @@ export class Ocean {
    #include <common>
    #include <logdepthbuf_pars_fragment>
    varying vec3 vWorld;varying vec4 vMirror;
-   uniform sampler2D cloudShadowMap;uniform vec2 cloudDrift;uniform float cloudCover;uniform vec4 storm;uniform float sunStrength;uniform float dayGain;uniform float moonIllumination;uniform vec4 beacon;uniform vec3 beaconDirection;uniform vec4 harborLights[4];uniform float time;uniform sampler2D noiseMap;uniform sampler2D tDiffuse;
+   uniform sampler2D cloudShadowMap;uniform vec2 cloudDrift;uniform float cloudCover;uniform vec4 storm;uniform float sunStrength;uniform float dayGain;uniform float moonlight;uniform vec4 beacon;uniform vec3 beaconDirection;uniform vec4 harborLights[4];uniform vec4 jettyLights[2];uniform float time;uniform sampler2D noiseMap;uniform sampler2D tDiffuse;
    ${shoreGLSL}
    ${oceanWaveGLSL}
    uniform vec3 sun;uniform vec3 moon;uniform vec3 sunColor;uniform vec3 fogColor;uniform float reflectionEnabled;
@@ -82,7 +82,11 @@ export class Ocean {
     vec3 body=mix(deep,bottom,bottomVisibility*.89);
     vec2 reefUV=(p-islands[${islands.findIndex(d=>d.id==='coral')}].xy)/islands[${islands.findIndex(d=>d.id==='coral')}].zw;
     float reefPatch=(1.-smoothstep(1.02,1.17,length(reefUV)))*smoothstep(.48,.68,noise(p*.034))*smoothstep(2.,5.,-bed)*(1.-smoothstep(12.,18.,-bed));
-    body=mix(body,vec3(.025,.16,.14),reefPatch*.55);
+    float lagoon=1.-smoothstep(.86,1.17,length(reefUV));
+    float sandShelf=lagoon*exp(-depth*.15)*(1.-smoothstep(12.,19.,depth));
+    vec3 lagoonFloor=mix(vec3(.055,.32,.30),vec3(.24,.52,.39),seabedTexture);
+    body=mix(body,lagoonFloor,sandShelf*.85);
+    body=mix(body,vec3(.025,.16,.14),reefPatch*.66);
     vec2 windDrift=vec2(${marineWindDirection.x.toFixed(3)},${marineWindDirection.z.toFixed(3)})*time*(.12+storm.x*.68);
     vec2 ripplePoint=p-windDrift;
     vec2 gust=vec2(valueNoise(ripplePoint*.019),valueNoise(ripplePoint*.011+31.))-.5;
@@ -91,10 +95,12 @@ export class Ocean {
     float n2=noise(mat2(.76,-.65,.65,.76)*(ripplePoint+windDrift*.19)*.143+vec2(7.1,19.));
     float n3=noise(p*.023+vec2(-time*.045,time*.025));
     float distanceToCamera=distance(cameraPosition,vWorld),lod=(1.-smoothstep(150.,3400.,distanceToCamera)*.93)*(.65+storm.x*.7);
-    float waveFade=smoothstep(1.,7.,-bed)*(1.-smoothstep(1000.,2800.,distance(cameraPosition.xz,p)));
-    vec3 wave=oceanWave(p,time,storm.x);
+    // Distant geometry flattens, but resolved long waves still tilt the reflected sky.
+    float waveFade=smoothstep(1.,7.,depth);
+
     float nearRipples=1.-smoothstep(55.,520.,distanceToCamera);
     float footprint=max(length(dFdx(p)),length(dFdy(p)));
+    vec3 wave=oceanWave(p,time,storm.x,footprint);
     float middleSwell=(.35+.65*(1.-smoothstep(1200.,6500.,distanceToCamera)))*(1.-.74*smoothstep(3.,34.,footprint));
     float sheltered=1.-smoothstep(.4,.98,waveShelter(p).x);
     float roughWater=clamp(.13+(.64*storm.x+.24*(gust.y+.5))*mix(1.,.52,sheltered)+.24*storm.y,0.,1.);
@@ -138,7 +144,8 @@ export class Ocean {
     float dotNH=max(dot(normal,halfDirection),0.);
     float noL=max(.001,dot(normal,sun));
     float voH=clamp(dot(view,halfDirection),0.,1.);
-    float alphaSquared=clamp(mix(.0018,.017,clamp(storm.x,0.,1.))+fwidth(dotNH)*.36,.0018,.12);
+    float unresolvedSlope=.012*smoothstep(.3,8.,footprint);
+    float alphaSquared=clamp(mix(.0018,.017,clamp(storm.x,0.,1.))+unresolvedSlope+fwidth(dotNH)*.36,.0018,.12);
     float denominator=dotNH*dotNH*(alphaSquared-1.)+1.;
     float distribution=alphaSquared/(3.14159*denominator*denominator);
     float visibility=.5/max(.008,noL*sqrt(noV*noV*(1.-alphaSquared)+alphaSquared)+noV*sqrt(noL*noL*(1.-alphaSquared)+alphaSquared));
@@ -160,12 +167,12 @@ export class Ocean {
     float nightWater=1.-dayGain;
     float nearWater=1.-smoothstep(180.,1000.,distanceToCamera);
     float moonRelief=max(dot(normal,moon),0.);
-    color+=vec3(.002,.005,.008)*nightWater*nearWater*moonRelief;
+    color+=vec3(.002,.005,.008)*nightWater*nearWater*moonRelief*moonlight;
     vec2 reflectedAzimuth=reflected.xz*inversesqrt(max(.00001,dot(reflected.xz,reflected.xz)));
     vec2 moonAzimuth=moon.xz*inversesqrt(max(.00001,dot(moon.xz,moon.xz)));
     float moonTrack=smoothstep(.9994,.99998,dot(reflectedAzimuth,moonAzimuth));
     float moonGlints=pow(max(0.,dot(reflected,moon)),110.)*moonTrack*smoothstep(-.002,.012,moon.y);
-    color+=vec3(.046,.052,.061)*moonGlints*mix(.16,1.,smoothstep(.30,.77,n2))*moonIllumination*nightWater;
+    color+=vec3(.052,.066,.082)*moonGlints*mix(.16,1.,smoothstep(.30,.77,n2))*moonlight*nightWater;
     color+=vec3(.004,.009,.013)*nightWater*crest*nearRipples*nearWater;
     // Broken crest highlights provide a moving height cue on final approach.
     float crestFacing=clamp(dot(normal.xz,sun.xz)*2.5+.35,0.,1.);
@@ -181,7 +188,7 @@ export class Ocean {
      color+=vec3(.046,.084,.069)*caustic*shallowLight*(1.-fresnel)*directVisibility*solarEnergy*sunStrength*(1.-smoothstep(65.,165.,distanceToCamera));
     }
     float whitecaps=smoothstep(.16,.39,length(wave.yz))*smoothstep(.28,.62,wave.x/(.34+storm.x*.64))*smoothstep(.32,.8,storm.x)*smoothstep(.29,.73,n2);
-    color=mix(color,vec3(.48,.65,.65)*(.16+.84*dayGain),whitecaps*.32*(1.-smoothstep(240.,920.,distanceToCamera)));
+    color=mix(color,vec3(.48,.65,.65)*(.16+.84*dayGain),whitecaps*.32*(1.-.8*sheltered)*(1.-smoothstep(240.,920.,distanceToCamera)));
     // Advancing depth contours break into patches. Filter narrow bands at flight altitude.
     float shoreZone=smoothstep(.10,.85,depth)*(1.-smoothstep(5.,10.,depth));
     float breakerPhase=depth*.78+time*.72+noise(p*.018)*7.2;
@@ -193,19 +200,32 @@ export class Ocean {
     float wash=(1.-smoothstep(.2-shoreAA,2.8+shoreAA,abs(bed+.4)))*(.20+.42*shoreNoise);
     wash*=.62+.38*sin(time*1.25+noise(p*.012)*5.);
     wash*=smoothstep(.27,.65,seabedTexture);
-    float foam=clamp(wash+breaking*.72,0.,.86);
+    float foam=clamp(wash*(1.-.42*sheltered)+breaking*mix(.72,.94,lagoon)*(1.-.75*sheltered),0.,.86);
     vec3 foamLight=mix(vec3(.65,.79,.77),sunColor*.87,lowSun*.34)*(.12+.88*dayGain);
     color=mix(color,foamLight,foam*.76);
     vec3 toWater=vWorld-beacon.xyz;float beaconDistance=max(1.,length(toWater));vec3 oppositeBeam=vec3(-beaconDirection.x,beaconDirection.y,-beaconDirection.z);float beamAngle=max(dot(toWater/beaconDistance,beaconDirection),dot(toWater/beaconDistance,oppositeBeam));float beamPool=smoothstep(.996,.9988,beamAngle)*(1.-smoothstep(1100.,1400.,beaconDistance));
     color+=vec3(1.,.77,.38)*beacon.w*(beamPool+smoothstep(.975,.998,beamAngle)*.18)*min(.18,85000./(beaconDistance*beaconDistance));
-    for(int i=0;i<4;i++){
-     vec2 delta=vWorld.xz-harborLights[i].xy;
-     float falloff=exp(-dot(delta,delta)/max(1.,harborLights[i].z*harborLights[i].z));
-     float alignment=max(0.,dot(reflected,normalize(vec3(-delta.x,10.,-delta.y))));
-     float sheen=pow(alignment,9.)*.035+pow(alignment,24.)*.090;
-     color+=vec3(1.,.67,.28)*harborLights[i].w*falloff*(.014+sheen);
+    if(nightWater>.01){
+     float rippledLamp=mix(.18,1.55,smoothstep(.28,.75,n2*.72+shortCrest*.28));
+     for(int i=0;i<4;i++){
+      vec2 delta=vWorld.xz-harborLights[i].xy;
+      float falloff=exp(-dot(delta,delta)/max(1.,harborLights[i].z*harborLights[i].z));
+      float alignment=max(0.,dot(reflected,normalize(vec3(-delta.x,10.,-delta.y))));
+      float sheen=(pow(alignment,12.)*.021+pow(alignment,38.)*.095)*rippledLamp;
+      color+=mix(vec3(1.,.62,.39),vec3(.50,1.,.80),float(i%2))*harborLights[i].w*falloff*(.007+sheen);
+     }
+     for(int i=0;i<2;i++){
+      vec4 lamp=jettyLights[i];
+      vec2 delta=lamp.xy-p;
+      float distanceSq=dot(delta,delta)+lamp.z*lamp.z;
+      vec3 incoming=vec3(delta.x,lamp.z,delta.y)*inversesqrt(max(1.,distanceSq));
+      float direct=max(0.,dot(normal,incoming))*(1.-smoothstep(20.,75.,sqrt(distanceSq)));
+      float reflection=pow(max(0.,dot(reflected,incoming)),42.)*rippledLamp;
+      color+=vec3(1.,.61+float(i)*.10,.28)*lamp.w*
+       (direct*.08+reflection*.21)*(72./max(72.,distanceSq));
+     }
     }
-    color*=1.-cloudShadow*dayGain*.32;
+    color*=1.-cloudShadow*dayGain*(.32+.13*lowSun);
     color*=1.-storm.y*.12;
     color=mix(color,fogColor,smoothstep(storm.z*mix(.45,1.,dayGain),storm.w*mix(.55,1.,dayGain),distanceToCamera));
     gl_FragColor=vec4(color,1.);
@@ -249,7 +269,10 @@ export class Ocean {
    }
   };
  }
- setHarborLights(lights:T.Vector4[]){this.material.uniforms.harborLights.value=lights;}
+ setHarborLights(lights:T.Vector4[],jettyLights:T.Vector4[]){
+  this.material.uniforms.harborLights.value=lights;
+  this.material.uniforms.jettyLights.value=jettyLights;
+ }
  bindCloudShadows(uniforms:Record<string,T.IUniform>){Object.assign(this.material.uniforms,uniforms);}
  excludeFromReflection(object:T.Object3D){this.reflectionExclusions.push(object);}
  get waveUniforms(){return{time:this.material.uniforms.time,storm:this.material.uniforms.storm};}
@@ -270,6 +293,6 @@ export class Ocean {
  setWeather(wind:number,rain:number,sun:number,near:number,far:number){this.material.uniforms.storm.value.set(wind,rain,near,far);this.material.uniforms.sunStrength.value=sun/3.1;}
  setQuality(low:boolean){this.reflections=!low;this.material.uniforms.reflectionEnabled.value=low?0:1;}
  setBeacon(position:T.Vector3,direction:T.Vector3,strength:number){this.material.uniforms.beacon.value.set(position.x,position.y,position.z,strength);this.material.uniforms.beaconDirection.value.copy(direction);}
- setLighting(sun:T.Vector3,color:T.Color,fog:T.Color,_focus:T.Vector3,day=1,moon?:readonly [number,number,number],solar?:readonly [number,number,number],moonIllumination=1){this.material.uniforms.dayGain.value=day;this.material.uniforms.moonIllumination.value=moonIllumination;const solarVector=this.material.uniforms.sun.value;if(solar)solarVector.fromArray(solar).normalize();else solarVector.copy(sun);if(moon)this.material.uniforms.moon.value.fromArray(moon).normalize();this.material.uniforms.sunColor.value.copy(color);this.material.uniforms.fogColor.value.copy(fog);}
+ setLighting(sun:T.Vector3,color:T.Color,fog:T.Color,_focus:T.Vector3,day=1,moon?:readonly [number,number,number],solar?:readonly [number,number,number],moonlight=1){this.material.uniforms.dayGain.value=day;this.material.uniforms.moonlight.value=moonlight;const solarVector=this.material.uniforms.sun.value;if(solar)solarVector.fromArray(solar).normalize();else solarVector.copy(sun);if(moon)this.material.uniforms.moon.value.fromArray(moon).normalize();this.material.uniforms.sunColor.value.copy(color);this.material.uniforms.fogColor.value.copy(fog);}
  dispose(){this.noiseMap.dispose();this.shoreMap.dispose();this.mesh.getRenderTarget().dispose();}
 }

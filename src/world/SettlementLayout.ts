@@ -158,7 +158,7 @@ export function buildSettlementLayout(d:IslandDefinition):SettlementLayout {
  // Existing landmark mills count toward the overall reduction.
  const landmarks=coastalLandmarkSites.filter(site=>site.kind==='windmill'&&site.island===d.id).length;
  const previousMillCount=houses.length-Math.round(houses.length*.10)+landmarks;
- const target=Math.round(previousMillCount*.5)-landmarks;
+ const target=Math.round(previousMillCount*.70)-landmarks;
  const yards=[[-.40,-.24,15],[.34,-.21,13],[-.08,-.44,13],[.03,.20,10],[-.51,-.58,9]];
  const kinds=['HouseMill','HouseMillTall','HouseMillSquare'] as const;
  const candidates=houses.filter(plot=>!assigned.has(plot)&&plot.kind!=='HouseGranary'&&plot.kind!=='HouseMarketHall');

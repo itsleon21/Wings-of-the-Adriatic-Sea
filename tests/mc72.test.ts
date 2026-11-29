@@ -23,16 +23,66 @@ test('MC72 takes off on the moving twin-float surface and keeps fixed-step resul
  const run=(fps:number)=>{const f=new FlightController(false,MC72FlightConfig);f.setWaterSurface((x,z,t)=>sampleOceanWaves(x,z,t,.25));let accumulator=0;for(let i=0;i<fps*25;i++){accumulator+=1/fps;while(accumulator+1e-10>=1/60){f.update(1/60,{pitch:f.state==='AIRBORNE'?0:1,roll:0,yaw:0,throttle:1});accumulator-=1/60;}}assert.equal(f.state,'AIRBORNE');return f;};const reference=run(60);for(const fps of[30,120]){const f=run(fps);assert.ok(f.position.distanceTo(reference.position)<1e-7);assert.ok(f.orientation.angleTo(reference.orientation)<1e-6);}
 });
 
-test('MC72 uses a full-depth fuselage and one wing skin for paint and radiators',()=>{
- const data=readFileSync(new URL('../public/models/mc72.glb',import.meta.url)),g=JSON.parse(data.toString('utf8',20,20+data.readUInt32LE(12))),root=g.nodes.find((n:{name:string})=>n.name==='AircraftRoot');
- assert.ok(root.extras.fuselage_max_width_m>=.9);assert.ok(root.extras.fuselage_max_depth_m>=1.1);assert.match(root.extras.skin_topology,/Single surface/);
- // Cast through an actual brass panel. Exactly one upper skin and one lower skin,
- // instead of the old second radiator patch intersecting a red wing underneath.
- const body=g.nodes.find((n:{name:string})=>n.name==='AircraftBody'),binaryStart=28+data.readUInt32LE(12);
- const read=(index:number)=>{const a=g.accessors[index],v=g.bufferViews[a.bufferView],count=a.count*(a.type==='VEC3'?3:1),size=a.componentType===5126||a.componentType===5125?4:2,values=[];for(let i=0;i<count;i++){const offset=binaryStart+(v.byteOffset??0)+(a.byteOffset??0)+i*size;values.push(a.componentType===5126?data.readFloatLE(offset):a.componentType===5125?data.readUInt32LE(offset):data.readUInt16LE(offset));}return values;};
- const hits:number[]=[],ray=new T.Ray(new T.Vector3(.89,2,-.03),new T.Vector3(0,-1,0));
- for(const primitive of g.meshes[body.mesh].primitives){const vertices=read(primitive.attributes.POSITION),indices=read(primitive.indices);for(let i=0;i<indices.length;i+=3){const p=(j:number)=>new T.Vector3().fromArray(vertices,indices[i+j]*3),hit=ray.intersectTriangle(p(0),p(1),p(2),false,new T.Vector3());if(hit&&hit.y>-.5&&hit.y<.5)hits.push(hit.y);}}
- const unique=hits.filter((v,i)=>hits.findIndex(n=>Math.abs(n-v)<1e-5)===i);assert.equal(unique.length,2,`expected two wing skin crossings, got ${unique}`);
+test('MC72 skin follows the side and plan stations, with a genuinely open cockpit and flush wing radiators',()=>{
+ const data=readFileSync(new URL('../public/models/mc72.glb',import.meta.url));
+ const length=data.readUInt32LE(12),g=JSON.parse(data.toString('utf8',20,20+length));
+ function read(index:number):number[] {
+  const a=g.accessors[index],view=g.bufferViews[a.bufferView];
+  const dim=a.type==='VEC3'?3:1,bytes=a.componentType===5123?2:4;
+  const base=28+length+(view.byteOffset??0)+(a.byteOffset??0);
+  return Array.from({length:a.count*dim},(_,i)=>{
+   const at=base+Math.floor(i/dim)*(view.byteStride??dim*bytes)+(i%dim)*bytes;
+   return a.componentType===5126?data.readFloatLE(at):bytes===4?data.readUInt32LE(at):data.readUInt16LE(at);
+  });
+ }
+ function triangles(name:string) {
+  const node=g.nodes.find((n:{name:string})=>n.name===name);
+  const out:{points:T.Vector3[],material:string}[]=[];
+  for(const prim of g.meshes[node.mesh].primitives){
+   const vertices=read(prim.attributes.POSITION),indices=read(prim.indices);
+   for(let i=0;i<indices.length;i+=3)out.push({
+    material:g.materials[prim.material].name,
+    points:indices.slice(i,i+3).map(id=>new T.Vector3().fromArray(vertices,id*3))
+   });
+  }
+  return out;
+ }
+ const shell=triangles('MC72 Fuselage Shell');
+ const stationZ=(s:number)=>-3.76+(s-182)*7.34/1127;
+ const lineY=(line:number)=>.22+(226-line)*.00598;
+ // Independently read off the supplied orthographic drawing. The three values
+ // after each station are the crown (or cockpit sill), keel and plan half-width.
+ for(const [s,topLine,bottomLine,halfWidth] of [
+  [275,177,312,57],[493,166,327,58],[642,164,328,58],[791,188,310,50],
+  [846,155,302,45],[1009,169,283,32],[1175,191,263,16]
+ ]){
+  const at=stationZ(s),box=new T.Box3();
+  for(const {points} of shell)for(let i=0;i<3;i++){
+   const a=points[i],b=points[(i+1)%3];
+   if((a.z<at)===(b.z<at))continue;
+   box.expandByPoint(a.clone().lerp(b,(at-a.z)/(b.z-a.z)));
+  }
+  assert.ok(Math.abs(box.max.y-lineY(topLine))<.017,'upper contour at '+s);
+  assert.ok(Math.abs(box.min.y-lineY(bottomLine))<.012,'belly contour at '+s);
+  assert.ok(Math.abs(box.max.x-halfWidth*9.48/1508)<.011,'plan contour at '+s);
+  assert.ok(Math.abs(box.max.x+box.min.x)<.001,'port/starboard symmetry at '+s);
+ }
+ function crossings(mesh:ReturnType<typeof triangles>,x:number,zz:number) {
+  const hits:{y:number,mat:string}[]=[],ray=new T.Ray(new T.Vector3(x,2,zz),new T.Vector3(0,-1,0));
+  for(const {points:[a,b,c],material} of mesh){
+   const hit=ray.intersectTriangle(a,b,c,false,new T.Vector3());
+   if(hit&&!hits.some(p=>Math.abs(p.y-hit.y)<1e-5))hits.push({y:hit.y,mat:material});
+  }
+  return hits.sort((a,b)=>b.y-a.y);
+ }
+ assert.equal(crossings(shell,0,stationZ(593)).length,2,'closed engine roof and belly');
+ const [,eyeHeight,eyeZ]=aircraftCatalog.find(a=>a.id==='mc72')!.cockpitEye;
+ assert.ok(eyeZ>stationZ(774)&&eyeZ<stationZ(818)&&eyeHeight>lineY(185));
+ const seat=crossings(shell,0,eyeZ);
+ assert.equal(seat.length,1,'no upper skin crossing the pilot opening');assert.ok(seat[0].y<0);
+ const wing=crossings(triangles('AircraftBody'),.89,stationZ(500)).filter(p=>p.y>-.5&&p.y<.5);
+ assert.equal(wing.length,2,'one upper wing skin and one lower skin');
+ assert.match(wing[0].mat,/radiator/);assert.match(wing[1].mat,/lacquer/);
 });
 
  test('both MC72 rotor planes and all four blade tips clear the engine cowl',()=>{

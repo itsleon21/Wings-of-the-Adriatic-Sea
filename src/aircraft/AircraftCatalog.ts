@@ -1,3 +1,4 @@
+import {mc72CockpitEye} from './MC72Dimensions.ts';
 import {raceAircraftCatalog,isRaceAircraft} from '../race/RaceAircraft.ts';
 import { FlightConfig, M5FlightConfig, MC72FlightConfig } from './FlightConfig.ts';
 import type { AircraftId, FlightTuning } from './FlightConfig.ts';
@@ -16,7 +17,7 @@ export const aircraftCatalog: readonly AircraftDefinition[] = [
     description:'浅灰色布面双翼与木质船身。巡航更慢，操控平缓，适合细看群岛风景。',
     modelFile:'m5.glb', span:11.9, length:8.4, color:0x4b5140,
     engineFocus:[0,1.45,.05], propellerRadius:.93, propellerDirection:-1, cockpitEye:[0,1.15,-1.35], tuning:M5FlightConfig },
- {id:'mc72',name:'马基 MC.72',number:'03',subtitle:'双浮筒 · 同轴对转 · 竞速特技',description:'意大利低翼水上竞速飞机。双浮筒、同轴对转双桨与黄铜散热蒙皮，适合疾速掠海与游戏特技飞行。',modelFile:'mc72.glb',span:9.48,length:8.32,color:0xb51e15,engineFocus:[0,.22,-3.5],propellerRadius:1.25,propellerDirection:1,cockpitEye:[0,.86,1.16],tuning:MC72FlightConfig},
+ {id:'mc72',name:'马基 MC.72',number:'03',subtitle:'双浮筒 · 同轴对转 · 竞速特技',description:'意大利低翼水上竞速飞机。双浮筒、同轴对转双桨与黄铜散热蒙皮，适合疾速掠海与游戏特技飞行。',modelFile:'mc72.glb',span:9.48,length:8.32,color:0xb51e15,engineFocus:[0,.22,-3.5],propellerRadius:1.25,propellerDirection:1,cockpitEye:mc72CockpitEye,tuning:MC72FlightConfig},
 ];
 export function isAircraftId(value: unknown): value is AircraftId { return aircraftCatalog.some(plane=>plane.id===value); }
 export function getAircraft(id: AircraftId): AircraftDefinition { return [...aircraftCatalog,...raceAircraftCatalog].find(aircraft=>aircraft.id===id)!; }
@@ -29,7 +30,7 @@ const selectionKey='adriatic-eagle.aircraft';
 export function selectedAircraftId(): AircraftId {
   const raceQuery=new URLSearchParams(location.search);if(raceQuery.get('race')==='1')return raceQuery.get('aircraft')==='mc72'?'mc72':isRaceAircraft(raceQuery.get('aircraft'))?raceQuery.get('aircraft') as AircraftId:'s6';
   let saved: string|null=null;
-  try { saved=localStorage.getItem(selectionKey); } catch { /* Storage can be denied in private browsing. */ }
+  try { saved=sessionStorage.getItem(selectionKey); } catch { /* Storage can be denied in private browsing. */ }
   return resolveAircraftId(location.search,saved);
 }
-export function saveAircraftSelection(id: AircraftId) { if(isRaceAircraft(id))return;try { localStorage.setItem(selectionKey,id); } catch { /* The URL also carries the selection. */ } }
+export function saveAircraftSelection(id: AircraftId) { if(isRaceAircraft(id))return;try { sessionStorage.setItem(selectionKey,id); } catch { /* The URL also carries the selection. */ } }

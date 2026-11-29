@@ -32,7 +32,7 @@ test('hotel terrain follows the rebuilt stepped shoreline',()=>{
  assert.ok(hotelOutline.length>8);
 });
 
-test('hotel stairs provide continuous rising treads and tender stays clear of the aircraft berth',async()=>{
+test('hotel stairs provide continuous rising treads and parked flying boat stays clear of the aircraft berth',async()=>{
  const {hotelWidthScale,hotelElevation}=await import('../src/world/WorldConfig.ts');
  const {mooringSites}=await import('../src/world/Moorings.ts');
  const hotel=new GardenHotel([]);hotel.root.updateMatrixWorld(true);
@@ -43,7 +43,8 @@ test('hotel stairs provide continuous rising treads and tender stays clear of th
   const hits=new T.Raycaster(origin,new T.Vector3(0,-1,0)).intersectObjects(solid,false);
   assert.ok(hits.some(h=>Math.abs(h.point.y-expected)<.01),`missing connected tread ${i}`);
  }
- const boat=hotel.root.getObjectByName('Hotel jetty / moored tender');assert.ok(boat);
+ assert.equal(hotel.root.getObjectByName('Hotel jetty / moored tender'),undefined);
+ const boat=hotel.root.getObjectByName('Hotel side pier / moored M5');assert.ok(boat);
  const bounds=new T.Box3().setFromObject(boat),berth=mooringSites.find(s=>s.id==='hotel')!.berth;
  assert.ok(bounds.distanceToPoint(berth)>15);
 });

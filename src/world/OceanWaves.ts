@@ -1,4 +1,4 @@
-import {harborPoint,townPoint,townYaw,covePoint} from './WorldConfig.ts';
+import {harborPoint,townPoint,townYaw,covePoint,hotelPoint} from './WorldConfig.ts';
 import {islands,bayProfile} from './WorldConfig.ts';
 import {marineWindDirection} from './MarineWind.ts';
 const windHeading=Math.atan2(marineWindDirection.z,marineWindDirection.x);
@@ -52,6 +52,8 @@ const basins=islands.filter(d=>d.id==='harbor'||d.id==='town'||d.id==='cove').ma
  const yaw=town?townYaw:d.id==='harbor'?-Math.PI/2:Math.PI/2;
  return {...center,rx:d.rx*(town?.64:.48),rz:d.rz*(town?.26:.42),c:Math.cos(yaw),s:Math.sin(yaw)};
 });
+// The villa's east quay shelters the water between the seawall and the boarding pier.
+basins.push({...hotelPoint(-48,232),rx:98,rz:67,c:1,s:0});
 /** Gaussian wind shelter: calm enclosed basins blend continuously into offshore swell. */
 export function seaShelter(x:number,z:number){
  let value=1,dx=0,dz=0;
@@ -68,7 +70,7 @@ export const oceanWaveGLSL=`vec3 waveShelter(vec2 p){
  ${basins.map(b=>`{const mat2 axes=mat2(${gl(b.c)},${gl(b.s)},${gl(-b.s)},${gl(b.c)});vec2 radii=vec2(${gl(b.rx)},${gl(b.rz)});vec2 delta=axes*(p-vec2(${gl(b.x)},${gl(b.z)}))/radii;float e=.62*exp(-2.*dot(delta,delta));shelter-=e;shelterGradient+=vec2(dot(axes[0],4.*e*delta/radii),dot(axes[1],4.*e*delta/radii));}`).join('\n')}
  return vec3(shelter,shelterGradient);
 }
-vec3 oceanWave(vec2 p,float t,float wind){
+vec3 oceanWave(vec2 p,float t,float wind,float footprint){
  float a=.34+clamp(wind,0.,1.)*.64;vec3 result=vec3(0.);
  vec2 patchPhase=vec2(dot(p,vec2(.0081,.0063)),dot(p,vec2(-.0043,.0137)));
  vec2 warped=p+mat2(12.,-7.,5.,9.)*sin(patchPhase);
@@ -85,11 +87,15 @@ vec3 oceanWave(vec2 p,float t,float wind){
    sin(phase)*.40*cos(packet)*(d*${gl(c.k*.16)}+1.9*g));
   float lee=1.-shelter;
   float scale=shelter*(1.-${gl(c.shelterMix)}*lee)+${gl(c.mouthMix*4)}*shelter*lee*lee;
-  result+=vec3(height,slope)*scale;
+  // Attenuate each train as its phase changes by up to half a cycle per pixel.
+  float resolved=1.-smoothstep(.65,3.14159,footprint*${gl(c.k)});
+  height*=resolved;
+  result+=vec3(height,slope*resolved)*scale;
   shelterSlope+=height*(1.-${gl(c.shelterMix)}+2.*${gl(c.shelterMix)}*shelter+${gl(c.mouthMix*4)}*lee*(1.-3.*shelter))*shelterGradient;
  }`).join('\n')}
  vec2 chain=vec2(dot(result.yz,vec2(12.,-7.)),dot(result.yz,vec2(5.,9.)))*cos(patchPhase);
  result.yz+=mat2(.0081,.0063,-.0043,.0137)*chain+shelterSlope;
  return result;
-}`;
+}
+vec3 oceanWave(vec2 p,float t,float wind){return oceanWave(p,t,wind,0.);}`;
 export const oceanGridCoordinate=(u:number)=>Math.sign(u)*(190*Math.abs(u)+23810*Math.abs(u)**5);

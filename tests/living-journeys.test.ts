@@ -23,3 +23,15 @@ test('declining a chapter detour persists and leaves the main navigation active'
  assert.equal(j.scenicStop!.name,j.storyStage!.title);
  j.resetFlight();const resumed=new FlightJournal(saved);resumed.aircraft='m5';resumed.accept('story-m5-1','harbor');assert.equal(resumed.storyRequest,'declined');
 });
+test('alternate photo and speed routes survive resuming and replace one main waypoint',()=>{
+ for(const [id,plane,speed] of [['story-m5-1','m5',120],['story-mc-1','mc72',300]] as const){
+  const saved=storage(),j=new FlightJournal(saved);j.aircraft=plane;assert(j.accept(id,'harbor'));
+  j.update(.1,{x:0,y:80,z:0},true);j.update(.1,{x:0,y:80,z:0},true);
+  assert(j.routeChoice);j.chooseStoryRequest(true);j.resetFlight();
+  const resumed=new FlightJournal(saved);resumed.aircraft=plane;assert(resumed.accept(id,'harbor'));
+  assert.equal(resumed.storyRequest,'accepted');
+  const aim=resumed.storyRequestTarget!.position;
+  for(let i=0;i<31;i++)resumed.update(.1,aim,true,undefined,speed,0);
+  assert.equal(resumed.storyIndex,2);assert.equal(resumed.storyRequest,'completed');
+ }
+});

@@ -124,41 +124,6 @@ body.is-playing .cockpit-commandbar #deck-tools::after{content:none}
 body:not(.is-playing) .cockpit-commandbar{position:fixed;top:24px;right:24px;z-index:10}
 body:not(.is-playing) .cockpit-commandbar .deck-shortcuts{display:none}
 
-/* The anchor follows the command bar even when its controls wrap to a second row. */
-.flight-notices{display:none}
-body.is-playing .flight-notices{
- position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);
- display:grid;justify-items:center;gap:5px;width:min(430px,calc(100vw - 490px));pointer-events:none;
- --notice-surface:rgb(12 32 42 / .78);
-}
-body.is-playing .flight-notices .landing-assist,
-body.is-playing .flight-notices .flight-notice{
- color:#fff1d7;background:var(--notice-surface);border:1px solid #cad6cb59;border-radius:5px;
- box-shadow:0 3px 12px #06192233;backdrop-filter:blur(5px);text-shadow:0 1px 2px #061922;
-}
-body.is-playing .flight-notices .landing-assist{
- position:relative;inset:auto;transform:none;width:100%;max-width:none;
- padding:8px 12px;pointer-events:auto;overflow:auto;max-height:45dvh;
-}
-body.is-playing .flight-notices .landing-heading{margin:0 0 3px}
-body.is-playing .flight-notices .landing-assist h3{margin:0 28px 6px 0;font-size:15px}
-body.is-playing .flight-notices .landing-readings{gap:10px}
-body.is-playing .flight-notices .landing-readings b{font-size:18px;margin:2px 0}
-body.is-playing .flight-notices .landing-checks{margin:6px 0 0}
-body.is-playing .flight-notices .landing-assist p{margin:5px 0 0;padding-top:3px;line-height:1.35}
-body.is-playing .flight-notices #landing-path:empty{display:none}
-body.is-playing .flight-notices .flight-notice{
- display:none;max-width:100%;padding:5px 12px;font-size:11px;line-height:1.45;text-align:center;
-}
-body.is-playing .flight-notices .flight-notice.visible{display:block}
-@media(max-width:1050px){
- body.is-playing .flight-notices{width:min(390px,calc(100vw - 370px))}
-}
-@media(max-width:650px){
- body.is-playing .flight-notices{width:min(340px,calc(100vw - 24px))}
- body.is-playing #app:has(.landing-assist:not([hidden])) .instrument-pair{bottom:calc(94px + min(175px, 45dvh))}
-}
-
 /* Compact approach card sits above the left instruments, clear of the flight path. */
 body.is-playing .landing-assist{
  position:fixed;z-index:14;top:auto;left:20px;right:auto;bottom:235px;
@@ -173,7 +138,6 @@ body.is-playing .landing-assist .landing-heading>span{display:none}
 body.is-playing .landing-assist .landing-readings{gap:8px}
 body.is-playing .landing-assist .landing-readings b{font-size:15px;margin:1px 0}
 body.is-playing .landing-assist p{margin:4px 0 0;padding-top:3px;line-height:1.35;font-size:10px}
-body.is-playing .landing-assist #landing-path:empty{display:none}
 body.is-playing .flight-dial{position:relative}
 body.is-playing .flight-dial::after{
  content:'';position:absolute;inset:3.5% 3.5% auto;aspect-ratio:1;border-radius:50%;pointer-events:none;
@@ -212,3 +176,25 @@ body.is-playing .landing-assist h3{color:#efe3c5}
 body.is-playing .landing-assist .landing-readings small{color:#bdcfc1}
 body.is-playing .landing-assist .landing-readings b{color:#fff1d7}
 body.is-playing .landing-assist .landing-readings span{color:#d9e7dc}
+
+/* Temporary flight feedback uses a single bubble at the top right. */
+body.is-playing .toast{
+ top:max(22px,env(safe-area-inset-top));right:max(24px,env(safe-area-inset-right));
+ bottom:auto;left:auto;width:max-content;max-width:min(310px,calc(100vw - 36px));box-sizing:border-box;
+ padding:10px 14px;background:#10242bed;color:#fff1d7;border:1px solid #bca67f80;
+ border-radius:14px 14px 3px 14px;text-align:left;line-height:1.5;overflow-wrap:anywhere;
+ transform:translateY(-8px);
+}
+body.is-playing .toast.visible{transform:translateY(0)}
+body.is-playing.hud-hidden .toast{display:none}
+@media(max-width:650px){
+ body.is-playing .toast{top:85px;right:max(12px,env(safe-area-inset-right))}
+}
+@media(prefers-reduced-motion:reduce){body.is-playing .toast{transition:none}}
+
+/* Flight club telegram, kept away from the forward view. */
+body.is-playing .toast{
+ background:#102839f2;color:#fff0d2;border:3px double #ba9a66;
+ border-left:4px solid #b64936;border-radius:2px 2px 10px 2px;
+ font-family:'Songti SC',Georgia,serif;box-shadow:3px 4px 0 #071c2b55;
+}

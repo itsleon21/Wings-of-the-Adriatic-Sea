@@ -41,3 +41,18 @@ test('fast looping, inverted turns and rolls remain framed at 30, 60 and 120 FPS
   }
  }
 });
+
+test('drag and recenter work in each external view without steering the aircraft',()=>{
+ const flight=new FlightController(true),camera=new PerspectiveCamera(),rig=new ChaseCamera(camera);
+ rig.reset(flight);
+ for(const view of cameraViews.filter(v=>v.id!=='cockpit')){
+  assert.equal(rig.view.id,view.id);
+  const eye=camera.position.clone(),attitude=flight.orientation.clone();
+  rig.lookAround(240,-60);rig.update(flight,1,true);
+  assert.ok(camera.position.distanceTo(eye)>3);
+  assert.ok(flight.orientation.equals(attitude));
+  rig.recenter();rig.update(flight,1,true);
+  assert.ok(camera.position.distanceTo(eye)<1e-6);
+  rig.cycle(flight);
+ }
+});

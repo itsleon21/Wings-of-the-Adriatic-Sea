@@ -1,4 +1,5 @@
-import {nightApproach,wantsNightMooring} from './HarborNavigation.ts';
+import {inRaceDeparture} from '../race/RaceManager.ts';
+import {clearShipPassage,prepareNightBerths,routeToNightBerth,wantsNightMooring} from './HarborNavigation.ts';
 import {waterfrontPoint,inTakeoffChannel} from './IslandDetails.ts';
 import {mooringSites} from './Moorings.ts';
 import {buildVessel,trimVesselSails} from './VesselModel.ts';
@@ -7,6 +8,9 @@ import {islands,hotelIsland,northCoast,allLandforms,harborRunway,terrainHeight,b
 import type {IslandDefinition} from './WorldConfig.ts';
 const step=120,size=101,origin=-6000;
 const base=islands[0],town=islands[1];
+type NightBerth=NonNullable<ReturnType<typeof routeToNightBerth>>;
+type NightVoyage=NightBerth&{progress:number};
+
 const townApproach=townPoint(town,town.x-70,town.z+town.rz*bayProfile(town).offset+235);
 export const bayShuttleEndpoints=[new T.Vector3(base.x-base.rz*bayProfile(base).offset-99,0,base.z-10),new T.Vector3(townApproach.x,0,townApproach.z)] as const;
 /** Seeded personal tracks keep traffic inside the bay-to-bay corridor without a queue of identical lines. */
@@ -83,11 +87,23 @@ export function localTrafficRoutes(){return mooringSites.map((site,index)=>{
  throw new Error('No clear harbour service lane: '+site.id);
 });}
 
+function crossesStartingLane(curve:T.Curve<T.Vector3>){
+ const steps=Math.max(1,Math.ceil(curve.getLength()/45));
+ // Includes hull length, traffic lane offset and half the sample interval.
+ for(let i=0;i<=steps;i++){
+  const p=curve.getPointAt(i/steps);
+  if(inRaceDeparture(p.x,p.z,125))return true;
+ }
+ return false;
+}
 export class SeaTraffic{
- readonly root=new T.Group();readonly routes=buildTrafficRoutes();readonly bounds:T.Box3[]=[];private vessels:{root:T.Group;route:number;path:T.Curve<T.Vector3>;offset:number;speed:number;length:number;lane:number;sailing:boolean;approaches:T.CurvePath<T.Vector3>[];mode:'cruising'|'returning'|'moored'|'departing';end:number;progress:number;returnT:number;laneFade:number;returnLane:T.Vector3;wait:number;berthDelay?:number;holding?:T.Vector3}[]=[];private anchored:{root:T.Group;x:number;z:number;heading:number;bounds:T.Box3}[]=[];private local:{root:T.Group;curve:T.LineCurve3;phase:number;bounds:T.Box3;nightT?:number}[]=[];private hour=12;private previousTime=0;private initialized=false;private lamps=new T.MeshBasicMaterial({color:0xffd18a,toneMapped:false});
- constructor(){this.root.name='Inter-island ferries / secret cove excluded';
-  this.routes.forEach((r,index)=>{for(let n=0;n<r.count;n++){const roam=r.direct?n>=7:n>=Math.ceil(r.count/2),path=roam?roamingSeaCurve(371+index*313+n*73):r.direct?bayShuttleCurve(417+n*113):r.curve,kind=n===0?'ferry':n%2?'fishing':'sailing',g=buildVessel(kind,index*7+n,this.lamps);g.name=`${r.from} ↔ ${r.to} / ${kind}`;g.userData.route=[r.from,r.to];g.userData.roaming=roam;if(r.direct)g.userData.track=path;g.scale.setScalar((kind==='ferry'?1.55:kind==='fishing'?1.45:1.65)*vesselIslandScale(r.from,r.to));this.root.add(g);this.vessels.push({root:g,route:index,path,offset:((Math.sin(index*81.3+n*37.1)*43758.5)%1+1)%1,speed:(kind==='sailing'?3.7+(n%3)*.2:kind==='fishing'?4.8:7.2)*( .76+random(729+n*17+index*131)()*.55),length:path.getLength(),lane:r.direct?25:26+random(981+index*73+n*11)()*44,sailing:kind==='sailing',approaches:[nightApproach(r.from,path.getPointAt(0),index*100+n,harborVesselSites()),nightApproach(r.to,path.getPointAt(1),index*100+n+50,harborVesselSites())],mode:'cruising',end:0,progress:0,returnT:0,laneFade:1,returnLane:new T.Vector3(),wait:0});this.bounds.push(new T.Box3());}});
-  for(const [i,site] of harborVesselSites().entries()){const boat=buildVessel(i%3===2?'sailing':'fishing',31+i,this.lamps);boat.name=site.island+' / inner bay moored vessel';boat.userData.harbor=site.island;boat.scale.setScalar(i%3===2?.85:1);const bounds=new T.Box3();this.anchored.push({root:boat,...site,bounds});this.root.add(boat);this.bounds.push(bounds);}for(const [i,r] of localTrafficRoutes().entries()){const boat=buildVessel(i%2?'fishing':'sailing',73+i,this.lamps);boat.scale.setScalar(.75*vesselIslandScale(r.island,r.island));boat.name=r.island+' / harbour arrival and departure';boat.userData.localHarbor=r.island;const bounds=new T.Box3();this.local.push({root:boat,...r,bounds});this.root.add(boat);this.bounds.push(bounds);}this.root.children.forEach(boat=>boat.scale.multiplyScalar(1.05));this.update(0,()=>({height:0,dx:0,dz:0}));this.initialized=false;
+ readonly root=new T.Group();readonly routes=buildTrafficRoutes();readonly bounds:T.Box3[]=[];private vessels:{root:T.Group;route:number;path:T.Curve<T.Vector3>;offset:number;speed:number;length:number;lane:number;sailing:boolean;wait:number}[]=[];private anchored:{root:T.Group;x:number;z:number;heading:number;bounds:T.Box3}[]=[];private local:{root:T.Group;curve:T.LineCurve3;phase:number;bounds:T.Box3;wait:number}[]=[];private hour=12;private previousTime=0;private initialized=false;private lamps=new T.MeshBasicMaterial({color:0xffd18a,toneMapped:false});
+ private readonly racing:boolean;
+ private readonly overnight=new Map<T.Object3D,NightVoyage>();
+
+ constructor(racing=false){prepareNightBerths();this.racing=racing;this.root.name='Inter-island ferries / secret cove excluded';
+  this.routes.forEach((r,index)=>{for(let n=0;n<r.count;n++){const roam=r.direct?n>=7:n>=Math.ceil(r.count/2),path=roam?roamingSeaCurve(371+index*313+n*73):r.direct?bayShuttleCurve(417+n*113):r.curve;if(racing&&crossesStartingLane(path))continue;const kind=n===0?'ferry':n%2?'fishing':'sailing',g=buildVessel(kind,index*7+n,this.lamps);g.name=`${r.from} ↔ ${r.to} / ${kind}`;g.userData.route=[r.from,r.to];g.userData.roaming=roam;if(r.direct)g.userData.track=path;g.scale.setScalar((kind==='ferry'?1.55:kind==='fishing'?1.45:1.65)*vesselIslandScale(r.from,r.to));this.root.add(g);this.vessels.push({root:g,route:index,path,offset:((Math.sin(index*81.3+n*37.1)*43758.5)%1+1)%1,speed:(kind==='sailing'?3.7+(n%3)*.2:kind==='fishing'?4.8:7.2)*( .76+random(729+n*17+index*131)()*.55),length:path.getLength(),lane:r.direct?25:26+random(981+index*73+n*11)()*44,sailing:kind==='sailing',wait:0});this.bounds.push(new T.Box3());}});
+  for(const [i,site] of harborVesselSites().entries()){if(racing&&inRaceDeparture(site.x,site.z,40))continue;const boat=buildVessel(i%3===2?'sailing':'fishing',31+i,this.lamps);boat.name=site.island+' / inner bay moored vessel';boat.userData.harbor=site.island;boat.scale.setScalar(i%3===2?.85:1);const bounds=new T.Box3();this.anchored.push({root:boat,...site,bounds});this.root.add(boat);this.bounds.push(bounds);}for(const [i,r] of localTrafficRoutes().entries()){if(racing&&crossesStartingLane(r.curve))continue;const boat=buildVessel(i%2?'fishing':'sailing',73+i,this.lamps);boat.scale.setScalar(.75*vesselIslandScale(r.island,r.island));boat.name=r.island+' / harbour arrival and departure';boat.userData.localHarbor=r.island;const bounds=new T.Box3();this.local.push({root:boat,...r,bounds,wait:0});this.root.add(boat);this.bounds.push(bounds);}this.root.children.forEach(boat=>boat.scale.multiplyScalar(1.05));this.update(0,()=>({height:0,dx:0,dz:0}));this.initialized=false;
  }
 
  addRaceSpectators(islandsOnCourse:readonly IslandDefinition[]){
@@ -101,7 +117,7 @@ export class SeaTraffic{
     const point=new T.Vector3(island.x+Math.cos(angle)*(rx+spacing),0,island.z+Math.sin(angle)*(rz+spacing));
     if(Math.max(Math.abs(point.x),Math.abs(point.z))>5750)continue;
     if(island.id==='harbor'&&Math.abs(point.z-island.z)<160&&point.x<island.x)continue;
-    if(inBayShuttleLane(point.x,point.z)||allLandforms.some(d=>inTakeoffChannel(d,point.x,point.z,110)))continue;
+    if(inRaceDeparture(point.x,point.z,45)||inBayShuttleLane(point.x,point.z)||allLandforms.some(d=>inTakeoffChannel(d,point.x,point.z,110)))continue;
     if(allLandforms.some(d=>[-40,0,40].some(dx=>[-40,0,40].some(dz=>terrainHeight(d,point.x+dx,point.z+dz)>-5))))continue;
     if(mooringSites.some(m=>Math.hypot(point.x-m.berth.x,point.z-m.berth.z)<205))continue;
     if(localLanes.some(lane=>new T.Line3(lane.curve.v1,lane.curve.v2).closestPointToPoint(point,true,new T.Vector3()).distanceTo(point)<80))continue;
@@ -118,13 +134,87 @@ export class SeaTraffic{
   this.update(0,()=>({height:0,dx:0,dz:0}));
  }
  setNightness(n:number,hour=12){if(this.previousTime<1&&wantsNightMooring(hour)&&!wantsNightMooring(this.hour))this.initialized=false;this.hour=hour;this.lamps.color.setRGB(1,.62,.28).multiplyScalar(.12+n*1.6);}
+ /** Return from the actual daytime position and resume the same route at departure. */
+ nightPosition(root:T.Object3D,dt:number,speed:number,settled=false){
+  const night=wantsNightMooring(this.hour);
+  let voyage=this.overnight.get(root);
+  if(night&&!voyage){
+   const occupied=[...this.anchored.filter(boat=>!boat.root.userData.spectatorIsland).map(boat=>new T.Vector3(boat.x,0,boat.z)),
+    ...Array.from(this.overnight.values(),berth=>berth.point)];
+   // A later arrival must not park across a passage already assigned to another vessel.
+   const approaches=Array.from(this.overnight.values(),berth=>berth.path.curves as T.LineCurve3[]).flat();
+   const segment=new T.Line3(),nearest=new T.Vector3();
+   const berth=routeToNightBerth(root.position,occupied,p=>{
+    if(this.racing&&inRaceDeparture(p.x,p.z,35))return false;
+    return approaches.every(({v1,v2})=>{
+     if(Math.max(v1.x,v2.x)<p.x-53||Math.min(v1.x,v2.x)>p.x+53||
+        Math.max(v1.z,v2.z)<p.z-53||Math.min(v1.z,v2.z)>p.z+53)return true;
+     segment.start=v1;segment.end=v2;
+     return segment.closestPointToPoint(p,true,nearest).distanceToSquared(p)>=53*53;
+    });
+   });
+   if(berth){
+    voyage={...berth,progress:settled?1:0};
+    this.overnight.set(root,voyage);
+   }
+  }
+  if(!voyage)return;
+  const path=voyage.path,distance=path.getLength();
+  // Begin at dusk and finish the passage before late-night hours, even for offshore excursions.
+  const returnSpeed=Math.max(speed,distance/210);
+  const progress=distance>0?T.MathUtils.clamp(voyage.progress+(night?1:-1)*dt*returnSpeed/distance,0,1):1;
+  const heading=distance>0?path.getTangent(Math.min(.99999,progress)).multiplyScalar(night?1:-1):new T.Vector3(0,0,-1);
+  const current=root.position.clone().setY(0);
+  let point=distance>0?path.getPoint(progress):voyage.point;
+  if(!settled&&distance>0&&dt>0&&progress!==voyage.progress){
+   const otherBoats=new Set([...this.root.children,...this.overnight.keys()]);
+   const segment=new T.Line3(current,point),nearest=new T.Vector3();
+   const clearOfBoats=(target:T.Vector3)=>{
+    segment.end=target;
+    for(const other of otherBoats){
+     if(other===root)continue;
+     const otherPosition=other.position.clone().setY(0);
+     if(segment.closestPointToPoint(otherPosition,true,nearest).distanceToSquared(otherPosition)<43*43&&
+        target.distanceToSquared(otherPosition)<Math.max(43*43,current.distanceToSquared(otherPosition)))return false;
+    }
+    return true;
+   };
+   const expected=path.getPoint(voyage.progress),onPath=current.distanceToSquared(expected)<.001;
+   const delta=point.clone().sub(current);
+   if(delta.length()>Math.max(4,returnSpeed*dt*1.25)||!clearOfBoats(point)||!onPath&&!clearShipPassage(current,point)){
+    const step=Math.min(returnSpeed*dt,22),right=new T.Vector3(-heading.z,0,heading.x);
+    const direction=delta.normalize();
+    const choices=[direction.clone(),direction.clone().addScaledVector(right,1.2),
+     direction.clone().addScaledVector(right,-1.2),right,right.clone().negate()];
+    point=current;
+    const rejoin=expected.clone().sub(current).clampLength(0,step);
+    if(!onPath&&clearOfBoats(current.clone().add(rejoin))&&clearShipPassage(current,current.clone().add(rejoin))){
+     point=current.clone().add(rejoin);
+     heading.copy(rejoin).normalize();
+    }
+    for(const choice of choices){
+     if(point!==current)break;
+     const candidate=current.clone().addScaledVector(choice.normalize(),step);
+     if(clearOfBoats(candidate)&&clearShipPassage(current,candidate)){
+      point=candidate;heading.copy(choice);break;
+     }
+    }
+   }else voyage.progress=progress;
+  }else voyage.progress=progress;
+  if(!night&&voyage.progress===0)this.overnight.delete(root);
+  const moored=voyage.progress===1;
+  root.userData.nightMode=night?(moored?'moored':'returning'):'departing';
+  root.userData.nightHarbor=voyage.home;
+  return {point,heading,moored};
+ }
  update(time:number,water:(x:number,z:number)=>{height:number;dx:number;dz:number},aircraft?:{position:T.Vector3;speed:number;onWater:boolean}){
-  if(time<this.previousTime){this.initialized=false;for(const v of this.vessels){v.mode='cruising';v.progress=0;v.wait=0;v.holding=undefined;v.berthDelay=0;}}
-  const dt=Math.max(0,time-this.previousTime),night=wantsNightMooring(this.hour);this.previousTime=time;
+  if(time<this.previousTime){this.initialized=false;this.overnight.clear();for(const v of this.vessels)v.wait=0;for(const v of this.local)v.wait=0;}
+  const dt=Math.max(0,time-this.previousTime);this.previousTime=time;
   this.vessels.forEach((v,i)=>{
    const curve=v.path,duration=v.length/v.speed,cycle=duration*2+60;
-   const previousProgress=v.progress,previousReturn=v.returnT;
+   const overnight=this.nightPosition(v.root,dt,v.speed,!this.initialized);
    const clearOfFleet=(p:T.Vector3,spawn=false)=>{
+    if(this.racing&&inRaceDeparture(p.x,p.z,35))return false;
     const close=(q:T.Vector3,r:number)=>Math.hypot(p.x-q.x,p.z-q.z)<r;
     return !this.vessels.some((other,j)=>j!==i&&(!spawn||j<i)&&close(other.root.position,45))
      &&!this.anchored.some(other=>close(other.root.position,40))
@@ -132,36 +222,21 @@ export class SeaTraffic{
    };
    // The crossing of the base water runway gives way to aircraft instead of detouring west.
    const giveWay=aircraft&&aircraft.speed>9&&aircraft.position.y<16&&Math.abs(v.root.position.x-harborRunway.x)<220&&v.root.position.distanceTo(aircraft.position)<340,movingDt=giveWay?0:dt;
-   if(giveWay&&v.mode==='cruising')v.wait+=dt;
+   if(giveWay&&!overnight)v.wait+=dt;
+   if(overnight)v.wait+=dt;
    const phase=((time-v.wait+v.offset*cycle)%cycle+cycle)%cycle;
    const backwards=phase>duration+30,t=phase<duration?phase/duration:phase<duration+30?1:phase<duration*2+30?1-(phase-duration-30)/duration:0;
    let p:T.Vector3,tangent:T.Vector3;
-   const hotelEvening=this.hour>=17&&this.hour<23&&this.routes[v.route].to==='hotel';
-   const dockTonight=night&&(i%10!==9);
-   if((dockTonight||hotelEvening)&&v.mode==='cruising'){v.end=hotelEvening?1:t>.5?1:0;v.returnT=t;v.progress=0;v.laneFade=1;v.berthDelay=0;v.holding=undefined;v.returnLane.copy(v.root.position).sub(curve.getPointAt(t));v.returnLane.y=0;v.mode=this.initialized?'returning':'moored';if(!this.initialized)v.progress=1;}
-   if(!dockTonight&&!hotelEvening&&v.mode==='moored'){v.mode='departing';v.holding=undefined;}
-   let justDeparted=false;
-   if(v.mode==='returning'){
-    const amount=v.speed*movingDt/v.length;v.returnT=v.end?Math.min(1,v.returnT+amount):Math.max(0,v.returnT-amount);
-    if(Math.abs(v.returnT-v.end)<1e-7)v.progress=Math.min(1,v.progress+v.speed*movingDt/v.approaches[v.end].getLength());
-    if(v.progress===1&&v.root.position.distanceTo(v.approaches[v.end].getPoint(1))<Math.max(2,v.speed*movingDt)&&clearOfFleet(v.approaches[v.end].getPoint(1)))v.mode='moored';
-   }else if(v.mode==='departing'){
-    v.progress=Math.max(0,v.progress-v.speed*movingDt/v.approaches[v.end].getLength());
-    if(v.progress===0){justDeparted=true;v.mode='cruising';v.offset=((v.end?duration:0)-time)/cycle;}
-   }
-   if(v.mode==='moored'||v.mode==='departing'||v.mode==='returning'&&v.progress>0){const path=v.approaches[v.end];p=v.holding?.clone()??path.getPoint(v.progress);tangent=path.getTangent(Math.min(.99999,v.progress)).multiplyScalar(v.mode==='departing'?-1:1);}
-   else if(v.mode==='returning'){p=curve.getPointAt(v.returnT);tangent=curve.getTangentAt(v.returnT).multiplyScalar(v.end?1:-1);p.addScaledVector(v.returnLane,v.laneFade);}
-   else if(justDeparted){p=curve.getPointAt(v.end);tangent=curve.getTangentAt(v.end).multiplyScalar(v.end?-1:1);}
+   if(overnight){p=overnight.point;tangent=overnight.heading;}
    else{p=curve.getPointAt(t);tangent=curve.getTangentAt(t).multiplyScalar(backwards?-1:1);let turn=0;if(phase>=duration&&phase<=duration+30)turn=(phase-duration)/30;else if(phase>=duration*2+30)turn=(phase-duration*2-30)/30;const lane=new T.Vector3(-tangent.z,0,tangent.x).multiplyScalar(v.lane*Math.cos(turn*Math.PI));const offset=p.clone().add(lane);
     if(trafficWater(offset.x,offset.z))p.copy(offset);
     if(turn)tangent.applyAxisAngle(new T.Vector3(0,1,0),turn*Math.PI);}
-   if(v.mode==='returning'){if(v.progress>0)p.addScaledVector(v.returnLane,v.laneFade);v.laneFade=Math.max(0,v.laneFade-dt/8);}
-   if(this.initialized&&movingDt>0&&v.mode!=='moored'){
+   if(this.initialized&&movingDt>0&&!overnight){
     const start=v.root.position.clone().setY(0),delta=p.clone().sub(start);
     const limit=v.speed*movingDt*1.45;
     if(delta.length()>Math.max(1.1,limit)){p=start.add(delta.clampLength(0,limit));tangent=delta.normalize();}
    }
-   if(!this.initialized&&v.mode==='cruising'&&!clearOfFleet(p,true)){
+   if(!overnight&&!this.initialized&&!clearOfFleet(p,true)){
     // Pick another point on the same route rather than spawning a hull inside another boat.
     for(let attempt=1;attempt<=32;attempt++){
      const candidateT=(t+attempt*61/v.length)%1,candidate=curve.getPointAt(candidateT);
@@ -169,7 +244,7 @@ export class SeaTraffic{
      p=candidate;tangent=curve.getTangentAt(candidateT);
      v.offset=(candidateT*duration-time+v.wait)/cycle;break;
     }
-   }else if(this.initialized&&dt>0&&v.mode!=='moored'&&!clearOfFleet(p)){
+   }else if(!overnight&&this.initialized&&dt>0&&!clearOfFleet(p)){
     // Give way to the occupied channel, including across different route families.
     // Keeping the previous progress prevents a teleport when the channel clears.
     const start=v.root.position.clone().setY(0);
@@ -187,26 +262,30 @@ export class SeaTraffic{
      if(candidate.distanceToSquared(start)<1e-6||!clearOfFleet(candidate)||!wet(candidate))continue;
      p=candidate;tangent=heading.normalize();break;
     }
-    if(!giveWay&&v.mode==='cruising')v.wait+=dt;
-    if(v.mode==='returning'||v.mode==='departing'){v.progress=previousProgress;v.returnT=previousReturn;}
-    if(v.mode==='returning'){
-     v.berthDelay=(v.berthDelay??0)+dt;
-     // If berths back up, anchor in the approach roadstead at the current safe position.
-     if(v.berthDelay>=35&&p.distanceTo(v.approaches[v.end].getPoint(1))<550&&wet(p)){
-      v.holding=p.clone();v.mode='moored';
-     }
-    }
-   }else if(v.mode==='returning'){
-    v.berthDelay=0;
+    if(!giveWay)v.wait+=dt;
    }
-   const w=water(p.x,p.z);v.root.position.set(p.x,w.height,p.z);v.root.rotation.set(Math.atan(w.dz)*.4,Math.atan2(-tangent.x,-tangent.z),-Math.atan(w.dx)*.4);v.root.userData.nightMode=v.mode;
-   if(v.sailing)trimVesselSails(v.root,this.windSpeed,v.speed,dt,v.mode!=='moored');
+   const w=water(p.x,p.z);v.root.position.set(p.x,w.height,p.z);v.root.rotation.set(Math.atan(w.dz)*.4,Math.atan2(-tangent.x,-tangent.z),-Math.atan(w.dx)*.4);if(!overnight)v.root.userData.nightMode='cruising';
+   if(v.sailing)trimVesselSails(v.root,this.windSpeed,v.speed,dt,!overnight?.moored);
    this.bounds[i].min.set(p.x-21,w.height-2.1,p.z-21);this.bounds[i].max.set(p.x+21,w.height+(v.sailing?28.4:10.5),p.z+21);
   });
-  for(const v of this.local){const phase=(time/(165+v.phase*105)+v.phase)%2,dayT=phase<1?phase:2-phase;if(night)v.nightT=this.initialized?Math.max(0,(v.nightT??dayT)-dt*4/v.curve.getLength()):0;else if(v.nightT!==undefined){v.nightT=Math.min(1,v.nightT+dt*4/v.curve.getLength());if(v.nightT>=dayT)v.nightT=undefined;}const t=v.nightT??dayT,p=v.curve.getPoint(t);
-   if(this.initialized&&dt>0&&[...this.vessels,...this.anchored,...this.local].some(other=>other!==v&&Math.hypot(other.root.position.x-p.x,other.root.position.z-p.z)<40))p.copy(v.root.position);
-   const direction=v.curve.getTangent(t).multiplyScalar(phase<1?1:-1),w=water(p.x,p.z);v.root.position.set(p.x,w.height,p.z);v.root.rotation.set(Math.atan(w.dz)*.35,Math.atan2(-direction.x,-direction.z),-Math.atan(w.dx)*.35);trimVesselSails(v.root,this.windSpeed,4,dt,!night||t>.008);v.bounds.min.set(p.x-16,w.height-2.1,p.z-16);v.bounds.max.set(p.x+16,w.height+24.2,p.z+16);}
-  for(const v of this.anchored){const w=water(v.x,v.z);v.root.position.set(v.x,w.height,v.z);v.root.rotation.set(Math.atan(w.dz)*.4,v.heading+Math.sin(time*.14+v.x)*.012,-Math.atan(w.dx)*.4);trimVesselSails(v.root,this.windSpeed,0,dt,false);v.bounds.min.set(v.x-15,w.height-2.1,v.z-15);v.bounds.max.set(v.x+15,w.height+17,v.z+15);}
+  for(const v of this.local){
+   const overnight=this.nightPosition(v.root,dt,4,!this.initialized);
+   if(overnight)v.wait+=dt;
+   const phase=((time-v.wait)/(165+v.phase*105)+v.phase)%2,t=phase<1?phase:2-phase;
+   const p=overnight?.point??v.curve.getPoint(t);
+   if(!overnight&&this.initialized&&dt>0&&[...this.vessels,...this.anchored,...this.local].some(other=>other!==v&&Math.hypot(other.root.position.x-p.x,other.root.position.z-p.z)<40))p.copy(v.root.position);
+   const direction=overnight?.heading??v.curve.getTangent(t).multiplyScalar(phase<1?1:-1),w=water(p.x,p.z);
+   v.root.position.set(p.x,w.height,p.z);v.root.rotation.set(Math.atan(w.dz)*.35,Math.atan2(-direction.x,-direction.z),-Math.atan(w.dx)*.35);
+   trimVesselSails(v.root,this.windSpeed,4,dt,!overnight?.moored);
+   v.bounds.min.set(p.x-16,w.height-2.1,p.z-16);v.bounds.max.set(p.x+16,w.height+24.2,p.z+16);
+  }
+  for(const v of this.anchored){
+   const overnight=v.root.userData.spectatorIsland?this.nightPosition(v.root,dt,5,!this.initialized):undefined;
+   const {x,z}=overnight?.point??v,w=water(x,z);
+   const heading=overnight?Math.atan2(-overnight.heading.x,-overnight.heading.z):v.heading;
+   v.root.position.set(x,w.height,z);v.root.rotation.set(Math.atan(w.dz)*.4,heading+Math.sin(time*.14+x)*.012,-Math.atan(w.dx)*.4);
+   trimVesselSails(v.root,this.windSpeed,0,dt,false);v.bounds.min.set(x-15,w.height-2.1,z-15);v.bounds.max.set(x+15,w.height+17,z+15);
+  }
   this.initialized=true;
  }
  private windSpeed=2.25;

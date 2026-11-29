@@ -1,7 +1,6 @@
 import {pirateBoatStop,pirateDeparture,pirateWreck} from './AirPirate.ts';
 import {coralFireSite} from '../world/CoralBonfire.ts';
-import {allLandforms} from '../world/WorldConfig.ts';
-import {mooringSites} from '../world/Moorings.ts';
+import {harborRoutePoint,mooringSites} from '../world/Moorings.ts';
 import type {AviationJob} from './AircraftJobs.ts';
 export interface StoryStep{kind:'takeoff'|'flyover'|'dock'|'rescue'|'crew';island:string;title:string;message:string;altitude?:number;maxKmh?:number;minKmh?:number;photoSeconds?:number;target?:{x:number;y:number;z:number};radius?:number;requiresBonfire?:boolean;brief?:string}
 export interface StoryJob extends AviationJob{arc:string;chapter:number;previous?:string;steps:StoryStep[]}
@@ -24,7 +23,7 @@ export const storyJobs:StoryJob[]=[
     title:'离船后重新起飞',target:pirateDeparture,brief:'向南滑离渔船，在开阔海面加速起飞。'},
    {...fly('cove','辨认拱门外的旧浮筒','旧浮筒证明飞行员曾抵达湾口。浮筒旁有一条通往栈桥的旧绳索。',85),
     target:{x:pirateWreck.x,y:85,z:pirateWreck.z},radius:190,brief:'从海蚀拱门外侧低空搜索旧浮筒。'},
-   {...dock('cove','靠泊后取回邮袋','你在栈桥旁取回密封邮袋。里面是药品签收单和一封未寄出的信。'),brief:'沿降落引导入湾着水，再按 F 靠泊取回邮袋。'},
+   {...dock('cove','靠泊后取回邮袋','你在栈桥旁取回密封邮袋。里面是药品签收单和一封未寄出的信。'),brief:'在湾内着水，再按 F 靠泊取回邮袋。'},
    {...dock('town','交付迟到的签收单','档案员核实药品已经送达，并把旧航线和最后一封信归档。'+airPirateLetter),brief:'将邮袋送到风车小镇栈桥。'},
   ]},
  {id:'story-rw-1',aircraft:'redwing',arc:'海上的来信',chapter:1,from:'harbor',to:'lighthouse',title:'海上的来信 · 第一章：迟到的补给',detail:'基地收到守灯人的电报：备用灯芯尚未送达，巡航渔船也失去了联络。把补给送到灯塔，并核实外海的情况。',steps:[depart('harbor','港务员：先把灯芯送过去。别忘了，栈桥外再加大油门。'),fly('pine','巡护站转报','巡护站确认：渔船最后向灯塔方向航行。'),fly('lighthouse','灯塔外海辨认','守灯人：我看见你的红色机翼了，沿外海进入。',130),dock('lighthouse','交付备用灯芯','守灯人收下补给，却指向外海一艘没有移动的船。')]},
@@ -38,4 +37,5 @@ export const storyJobs:StoryJob[]=[
  {id:'story-mc-3',aircraft:'mc72',arc:'向海风要速度',chapter:3,previous:'story-mc-2',from:'lighthouse',to:'coral',title:'向海风要速度 · 第三章：起跑线之前',detail:'完成最后一次高度转换与加速检查，返回珊瑚岛领取参赛许可。随后可继续参加施耐德纪念赛。',steps:[depart('lighthouse','守灯人：飞得快，也要记得平安回来。'),fly('pine','高空航段','无线电：爬升到320米，保持平稳。',320),fly('coral','返航冲刺','裁判：最后一个高速检查，至少300km/h。',170,undefined,300),dock('coral','领取参赛许可','赛务员：欢迎来到起跑线。施耐德纪念赛随时为你开放。')]}
 ];
 export const storyJob=(id:string)=>storyJobs.find(j=>j.id===id);
-export function storyStepTarget(step:StoryStep){if(step.target)return{name:step.title,position:step.target};if(step.kind==='dock'||step.kind==='takeoff'){const site=mooringSites.find(s=>s.id===step.island)!;return{name:step.title,position:site.berth.clone()};}const d=allLandforms.find(d=>d.id===step.island)!;return{name:step.title,position:{x:d.x+d.rx+350,y:step.altitude??120,z:d.z}};}
+export function storyStepTarget(step:StoryStep){if(step.target)return{name:step.title,position:step.target};if(step.kind==='dock'){const site=mooringSites.find(s=>s.id===step.island)!;return{name:step.title,position:site.berth.clone()};}
+ return{name:step.title,position:harborRoutePoint(step.island,step.altitude??(step.kind==='takeoff'?35:120),step.kind==='takeoff'?420:950)};}

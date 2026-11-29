@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {createCloudLayout,cloudImmersionAt} from './CloudLayout.ts';
+import {createCloudLayout,cloudImmersionAt,IslandCloudWatch} from './CloudLayout.ts';
 import {cloudShapes,createCloudField} from './CloudShapes.ts';
 import {cloudPalette} from './CloudLighting.ts';
 import type {DaylightValues} from './TimeOfDay.ts';
@@ -32,10 +32,11 @@ export class CloudVolumes{
  readonly mesh:T.InstancedMesh;layout:ReturnType<typeof createCloudLayout>=[];
  private texture:T.Data3DTexture;private elapsed=0;private cloudTime=0;private weather?:WeatherId;private seed:number;
  private weatherFields=new Map<WeatherId,{clouds:CloudLayout;mist:CloudLayout;weight:number}>();
+ private islandWatch:IslandCloudWatch;private islandBanks:CloudLayout=[];
  private shadowCountdown=0;shadowLayout:CloudLayout=[];
  private drift=new T.Vector3();private dummy=new T.Object3D();private frustum=new T.Frustum();private viewMatrix=new T.Matrix4();private bound=new T.Sphere();
  constructor(scene:T.Scene,seed=Math.floor(Math.random()*1000000)){
-  this.seed=seed;this.texture=new T.Data3DTexture(densityAtlas(),atlasSize,atlasSize,atlasSize*atlasKinds);this.texture.format=T.RedFormat;this.texture.minFilter=this.texture.magFilter=T.LinearFilter;this.texture.unpackAlignment=1;this.texture.needsUpdate=true;
+  this.seed=seed;this.islandWatch=new IslandCloudWatch(seed);this.texture=new T.Data3DTexture(densityAtlas(),atlasSize,atlasSize,atlasSize*atlasKinds);this.texture.format=T.RedFormat;this.texture.minFilter=this.texture.magFilter=T.LinearFilter;this.texture.unpackAlignment=1;this.texture.needsUpdate=true;
   const material=new T.ShaderMaterial({transparent:true,depthWrite:false,depthTest:false,side:T.BackSide,toneMapped:false,uniforms:{densityMap:{value:this.texture},viewSteps:{value:24},cloudResolution:{value:new T.Vector2(1,1)},sceneDepth:{value:null},cameraFar:{value:26000},useSceneDepth:{value:0},sunDirection:{value:new T.Vector3(-.52,.64,.56).normalize()},lightTint:{value:new T.Color(1,.91,.76)},dayGain:{value:1},sunStrength:{value:1},ambientHigh:{value:new T.Color(.84,.87,.89)},ambientLow:{value:new T.Color(.30,.37,.49)},aerialTint:{value:new T.Color(.39,.54,.69)},rain:{value:0},visibility:{value:16000},probeNeutralness:{value:0}},
   vertexShader:`varying vec3 vEye;varying vec3 vLocal;varying vec3 vSize;varying vec2 vTurn;varying float vKind;varying float vDensity;
 attribute float cloudKind;attribute float cloudDensity;attribute vec2 cloudTurn;
@@ -122,20 +123,21 @@ void main(){
    }
   }
   for(const mist of live.mist)clouds.push({...mist,density:mistDensity/Math.max(totalWeight,.001)});
-  this.layout=clouds;
+  clouds.push(...this.islandBanks);this.layout=clouds;
  }
  private writeInstances(cells:ReturnType<typeof createCloudLayout>){
   const densities=this.mesh.geometry.getAttribute('cloudDensity') as T.InstancedBufferAttribute,kinds=this.mesh.geometry.getAttribute('cloudKind') as T.InstancedBufferAttribute,turns=this.mesh.geometry.getAttribute('cloudTurn') as T.InstancedBufferAttribute;
-  cells.forEach((c,i)=>{const fixed=c.layer==='cove-mist';this.dummy.position.set(c.x+(fixed?0:this.drift.x),c.y+c.height*.4,c.z+(fixed?0:this.drift.z));densities.setX(i,(c.density??1)*(c.opacity??1));this.dummy.scale.set(c.width*1.8,c.height*1.5,c.depth*1.3);this.dummy.rotation.set(0,-c.rotation,0);this.dummy.updateMatrix();this.mesh.setMatrixAt(i,this.dummy.matrix);kinds.setX(i,cloudShapes.indexOf(c.shape)*2+c.variant);turns.setXY(i,Math.cos(c.rotation),Math.sin(c.rotation));});
+  cells.forEach((c,i)=>{const fixed=c.anchored||c.layer==='cove-mist';this.dummy.position.set(c.x+(fixed?0:this.drift.x),c.y+c.height*.4,c.z+(fixed?0:this.drift.z));densities.setX(i,(c.density??1)*(c.opacity??1));this.dummy.scale.set(c.width*1.8,c.height*1.5,c.depth*1.3);this.dummy.rotation.set(0,-c.rotation,0);this.dummy.updateMatrix();this.mesh.setMatrixAt(i,this.dummy.matrix);kinds.setX(i,cloudShapes.indexOf(c.shape)*2+c.variant);turns.setXY(i,Math.cos(c.rotation),Math.sin(c.rotation));});
   this.mesh.count=cells.length;this.mesh.instanceMatrix.needsUpdate=true;kinds.needsUpdate=turns.needsUpdate=densities.needsUpdate=true;
  }
  setView(camera:T.Camera){
   camera.updateMatrixWorld();this.viewMatrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);this.frustum.setFromProjectionMatrix(this.viewMatrix);
-  const visible=this.layout.filter(c=>{if((c.opacity??1)<.006)return false;this.bound.center.set(c.x+(c.layer==='cove-mist'?0:this.drift.x),c.y+c.height*.4,c.z+(c.layer==='cove-mist'?0:this.drift.z));this.bound.radius=Math.hypot(c.width*1.8,c.height*1.5,c.depth*1.3);return this.frustum.intersectsSphere(this.bound);});
-  const distance=(c:typeof visible[number])=>{const fixed=c.layer==='cove-mist';return (c.x+(fixed?0:this.drift.x)-camera.position.x)**2+(c.y-camera.position.y)**2+(c.z+(fixed?0:this.drift.z)-camera.position.z)**2;};
+  const visible=this.layout.filter(c=>{if((c.opacity??1)<.006)return false;this.bound.center.set(c.x+(c.anchored||c.layer==='cove-mist'?0:this.drift.x),c.y+c.height*.4,c.z+(c.anchored||c.layer==='cove-mist'?0:this.drift.z));this.bound.radius=Math.hypot(c.width*1.8,c.height*1.5,c.depth*1.3);return this.frustum.intersectsSphere(this.bound);});
+  const distance=(c:typeof visible[number])=>{const fixed=c.anchored||c.layer==='cove-mist';return (c.x+(fixed?0:this.drift.x)-camera.position.x)**2+(c.y-camera.position.y)**2+(c.z+(fixed?0:this.drift.z)-camera.position.z)**2;};
   visible.sort((a,b)=>distance(b)-distance(a));this.writeInstances(visible);
  }
- update(dt:number,rain:number,wind:number,weather:WeatherId='cloudy',visibility=16000){
+ update(dt:number,rain:number,wind:number,weather:WeatherId='cloudy',visibility=16000,hour=12){
+  this.islandBanks=this.islandWatch.at(hour);
   this.setWeather(weather,dt===0);
   this.elapsed+=dt*(.3+wind);this.cloudTime+=dt;
   if(dt>0){
@@ -143,8 +145,8 @@ void main(){
     field.weight=T.MathUtils.clamp(field.weight+dt*(id===weather?1:-1)/9,0,1);
     if(id!==weather&&field.weight===0)this.weatherFields.delete(id);
    }
-   this.composeLayout();
   }
+  this.composeLayout();
   this.shadowCountdown-=dt;
   if(this.shadowCountdown<=0||dt===0){this.shadowLayout=this.layout.slice();this.shadowCountdown=.4;}
   const u=(this.mesh.material as T.ShaderMaterial).uniforms;u.rain.value=rain;u.visibility.value=visibility;

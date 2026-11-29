@@ -2,27 +2,32 @@ import {Vector3} from 'three';
 import {crossesCheckpoint} from '../missions/MissionManager.ts';
 import type {Checkpoint} from '../missions/MissionManager.ts';
 import {islands,hotelIsland} from '../world/WorldConfig.ts';
-const [base,town,lighthouse,,pine,coral]=islands;
-export const raceCourseId='harbor-circuit-recharted-3';
-export const raceLaunch=new Vector3(base.x-1160,0,base.z);
-export const raceStops=[base,town,coral,hotelIsland,pine,lighthouse] as const;
+const [base,town,,,pine,coral]=islands;
+export const raceCourseId='garden-hotel-to-home-harbor-1';
+export const raceStops=[hotelIsland,pine,town,coral,base] as const;
+// Line up offshore, clear of the hotel's jetties and spectator moorings.
+export const raceLaunch=new Vector3(hotelIsland.x+320,0,hotelIsland.z+140);
+const departure=new Vector3(pine.x-raceLaunch.x,0,pine.z-raceLaunch.z).normalize();
 const gatePositions=[
- new Vector3(base.x-2240,220,base.z),
+ raceLaunch.clone().addScaledVector(departure,1100).setY(160),
+ new Vector3(pine.x,260,pine.z),
  new Vector3(town.x,310,town.z),
  new Vector3(coral.x+100,245,coral.z-70),
- new Vector3(hotelIsland.x,235,hotelIsland.z),
- new Vector3(pine.x,270,pine.z),
- new Vector3(lighthouse.x,310,lighthouse.z),
  new Vector3(base.x-180,280,base.z+330),
 ];
 export const raceCourse:Checkpoint[]=gatePositions.map((position,i)=>{
- const inbound=position.clone().sub(gatePositions[i-1]??raceLaunch).setY(0).normalize();
- const next=gatePositions[i+1];
- const normal=next?inbound.add(next.clone().sub(position).setY(0).normalize()).normalize():inbound;
- const name=i===0?'起点 · 港口基地外海':i===gatePositions.length-1?'终点 · 港口基地':raceStops[i].name+'上空';
- return {name,position,normal,islandId:i===gatePositions.length-1?base.id:raceStops[i].id,radius:i===0?150:175};
+ const normal=position.clone().sub(gatePositions[i-1]??raceLaunch).normalize();
+ const island=raceStops[i];
+ const name=i===0?'起点 · 花园酒店外海':i===raceStops.length-1?'终点 · 港口基地':island.name+'上空';
+ return {name,position,normal,islandId:island.id,radius:i===0?150:175};
 });
 export const raceHeading=Math.atan2(-(raceCourse[0].position.x-raceLaunch.x),-(raceCourse[0].position.z-raceLaunch.z));
+/** Capsule covering the three grid slots, water run and climb to the first gate. */
+export function inRaceDeparture(x:number,z:number,margin=0){
+ const dx=x-raceLaunch.x,dz=z-raceLaunch.z;
+ const along=Math.max(-120,Math.min(1100,dx*departure.x+dz*departure.z));
+ return Math.hypot(dx-along*departure.x,dz-along*departure.z)<145+margin;
+}
 export class RaceInvitation{
  private armed=true;
  constructor(suppressed=false){this.armed=!suppressed;}

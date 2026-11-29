@@ -8,7 +8,7 @@ export function physicalAircraftMaterial(source:T.Material){
 }
 
 /** Keep cavity shading in indirect light; sunlight and lacquer highlights stay intact. */
-export function prepareAircraftSurface(material:T.MeshPhysicalMaterial,hasAO:boolean) {
+export function prepareAircraftSurface(material:T.MeshPhysicalMaterial,hasAO:boolean,racer=false) {
  const name=material.name.toLowerCase();
  const propellerMetal=/mc72.*propeller.*alloy/.test(name);
  if(propellerMetal){
@@ -16,6 +16,8 @@ export function prepareAircraftSurface(material:T.MeshPhysicalMaterial,hasAO:boo
   material.color.setRGB(.46,.48,.47);material.metalness=.8;
   material.roughness=.48;material.clearcoat=0;material.anisotropy=.10;
   material.emissive.setHex(0);material.emissiveIntensity=0;
+ }else if(name==='gloster golden metallic skin'){
+  material.metalness=.93;material.roughness=1;material.clearcoat=0;material.anisotropy=.29;
  }else if(/lacquer|enamel/.test(name)){
   // Pigmented paint stays dielectric. A restrained varnish sits over the worked skin.
   material.metalness=0;material.roughness=material.roughnessMap?.94:.34;
@@ -41,10 +43,25 @@ export function prepareAircraftSurface(material:T.MeshPhysicalMaterial,hasAO:boo
   material.color.setRGB(.90,.94,.93);material.opacity=.22;material.depthWrite=false;
   material.metalness=0;material.roughness=.13;material.clearcoat=.25;material.clearcoatRoughness=.18;
  }
+ const mixedSkin=racer&&name==='s6 mixed manufactured skin';
+ const racingRed=name==='mc72 italian racing lacquer';
+ const racePaint=racer&&!racingRed&&/enamel|lacquer|ivory markings|rudder green|rudder dope|race serial|race numerals/.test(name);
+ if(racingRed){
+  material.metalness=0;material.roughness=material.roughnessMap?.83:.34;
+  material.clearcoat=.72;material.clearcoatRoughness=.21;material.specularIntensity=1;
+ }else if(racePaint){
+  material.metalness=0;material.roughness=.58;material.clearcoat=.035;
+  material.clearcoatRoughness=.54;material.specularIntensity=.52;
+ }else if(mixedSkin){
+  material.metalness=1;material.clearcoat=0;
+ }else if(racer&&/brushed duralumin|brass cooling skin|aluminium cooling skin|surface radiators|copper brass radiator|bronze belly/.test(name)){
+  material.metalness=.91;material.roughness=material.roughnessMap?.88:.32;
+  material.clearcoat=0;material.anisotropy=.32;
+ }
  material.clearcoatNormalMap=null;
- material.envMapIntensity=propellerMetal?.62:/lacquer|enamel/.test(name)?.96:/alloy|brass|bronze/.test(name)?1:.8;
+ material.envMapIntensity=propellerMetal?.62:/lacquer|enamel/.test(name)?.96:/alloy|brass|bronze|gloster golden/.test(name)?1:.8;
  if(hasAO)material.vertexColors=false;
- const finish=/wooden|walnut|golden varnished propeller/.test(name)?'wood':/radiator/.test(name)?'radiator':/fabric/.test(name)?'fabric':/lacquer|enamel/.test(name)?'paint':'';
+ const finish=/wooden|walnut|varnished ash|golden varnished propeller/.test(name)?'wood':/radiator/.test(name)?'radiator':/fabric/.test(name)?'fabric':/lacquer|enamel/.test(name)?'paint':'';
  // Scene.environment supplies its own intensity, so scale the reflected lobe
  // in the shader as well as roughening the material in the flight model.
  const skySpecular={value:1};
@@ -57,10 +74,18 @@ export function prepareAircraftSurface(material:T.MeshPhysicalMaterial,hasAO:boo
    #ifdef USE_CLEARCOAT
     clearcoatSpecularIndirect*=aircraftSkySpecular;
    #endif`);
+  if(mixedSkin||racePaint){
+   // N247 carries bare alloy and blue paint in the same primitive. The baked
+   // metalness channel separates the finishes even across a single triangle.
+   shader.fragmentShader=shader.fragmentShader.replace('#include <metalnessmap_fragment>',
+    '#include <metalnessmap_fragment>\n'+(mixedSkin?
+     'roughnessFactor=mix(max(roughnessFactor,.55),clamp(roughnessFactor,.24,.36),smoothstep(.15,.76,metalnessFactor));':
+     'roughnessFactor=clamp(.48+.28*roughnessFactor,.48,.72);'));
+  }
   if(finish){
    shader.vertexShader='varying vec3 finishPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nfinishPoint=position;');
    shader.fragmentShader='varying vec3 finishPoint;\n'+shader.fragmentShader;
-   const pattern=finish==='wood'?'finishPoint.y*72.+sin(finishPoint.x*5.+finishPoint.z*13.)*.53':
+   const pattern=name.includes('varnished ash')?'finishPoint.x*47.+finishPoint.z*53.+sin(finishPoint.y*4.)*.24':finish==='wood'?'finishPoint.y*72.+sin(finishPoint.x*5.+finishPoint.z*13.)*.53':
     finish==='radiator'?'(finishPoint.x+finishPoint.y)*55.':
     finish==='fabric'?'(finishPoint.x+finishPoint.y)*240.':'finishPoint.z*2.7+sin(finishPoint.x*2.+finishPoint.y*3.)*.32';
    shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
@@ -72,7 +97,7 @@ export function prepareAircraftSurface(material:T.MeshPhysicalMaterial,hasAO:boo
   }
   shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',
    'roughnessFactor=mix(roughnessFactor,max(.86,roughnessFactor),(1.-aircraftSkySpecular)*.52);\n#include <normal_fragment_begin>');
-  if(finish==='paint'){
+  if(finish==='paint'&&!racePaint){
    // Let the authored panel roughness modulate the varnish lobe as well as the substrate.
    shader.fragmentShader=shader.fragmentShader.replace('#include <lights_physical_fragment>',`#include <lights_physical_fragment>
     #ifdef USE_CLEARCOAT
@@ -100,7 +125,7 @@ export function prepareAircraftSurface(material:T.MeshPhysicalMaterial,hasAO:boo
    reflectedLight.indirectDiffuse*=aircraftOcclusion;
    reflectedLight.indirectSpecular*=mix(1.0,aircraftOcclusion,.45);`);
  };
- material.customProgramCacheKey=()=> 'aircraft-finish-v6-'+finish+'-'+hasAO;material.needsUpdate=true;
+ material.customProgramCacheKey=()=> 'aircraft-finish-v7-'+finish+'-'+hasAO+'-'+racePaint+'-'+mixedSkin+'-'+name.includes('varnished ash');material.needsUpdate=true;
 }
 
 const aircraftSkySpecular=new WeakMap<T.Material,T.IUniform<number>>();

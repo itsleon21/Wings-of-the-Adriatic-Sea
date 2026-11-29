@@ -41,8 +41,9 @@
 #guide .pilot-quality input:focus-visible+span{outline:2px solid #a75337;outline-offset:3px}
 #guide .pilot-check{display:flex;gap:10px;align-items:center;margin:19px 0;font-size:12px}
 #guide input{accent-color:#34595a}
-#guide .volume-option{font-size:12px;gap:12px;margin:23px 0}
-#guide .volume-option input{min-width:60px;width:60%}
+#guide .volume-option{display:grid;grid-template-columns:8em minmax(60px,1fr) 3em;align-items:center;font-size:12px;gap:10px;margin:14px 0}
+#guide .volume-option input{width:100%;margin:0}
+#guide .volume-option output{text-align:right;font-variant-numeric:tabular-nums}
 #guide .performance-readout{font:10px/1.5 Georgia,serif;margin-top:26px}
 #guide .pilot-footer{display:flex;justify-content:space-between;gap:15px;border-top:3px double #657878;padding-top:10px;margin-top:15px;font-size:10px;color:#5c706e}
 @media(max-height:720px),(max-width:950px){
@@ -70,3 +71,13 @@
  #guide .pilot-steps li{margin-bottom:10px}#guide .pilot-keys{grid-template-columns:repeat(3,1fr)}
  #guide .pilot-keys>span{font-size:9px;padding:4px}#guide kbd{font-size:10px}
 }
+
+#desktop-graphics{display:grid;gap:7px;margin-top:12px}
+#desktop-graphics label{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px}
+#desktop-graphics select,#desktop-graphics button,.benchmark-links a{font:inherit;color:#263f42;background:#ebe4d2;border:1px solid #838e7b;padding:4px 8px}
+#desktop-graphics h3,#desktop-graphics p{margin:4px 0}
+.benchmark-links{display:flex;flex-wrap:wrap;gap:6px;font-size:12px}
+#guide:has(#desktop-graphics) .pilot-page[data-page="settings"]{overflow:auto}
+body.benchmark-running :is(.intro,.intro-footer,.home-aircraft,.cockpit-commandbar,.topbar){display:none}
+.graphics-benchmark{position:fixed;z-index:30;left:18px;top:18px;display:flex;gap:12px;align-items:center;max-width:calc(100vw - 36px);padding:10px 14px;border:1px solid #bca67f80;background:#10242bed;color:#fff1d7;font-size:13px}
+.graphics-benchmark a{color:inherit;white-space:nowrap}

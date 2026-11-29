@@ -11,7 +11,7 @@ export class FlightGate {
  constructor(point:Checkpoint,color:number,flashing=false){
   this.root.name='Luminous flight gate / '+point.name;
   this.root.position.copy(point.position);
-  this.root.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),point.normal.clone().normalize());
+  this.root.lookAt(point.position.clone().add(point.normal));
   this.core=new T.Mesh(new T.TorusGeometry(1,.009,8,128),new T.MeshBasicMaterial({
    color:0xffedc6,transparent:true,opacity:0,depthWrite:false,toneMapped:false,
   }));

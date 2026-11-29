@@ -1,3 +1,4 @@
+import './playtest-session';
 import './journey/journey.css';
 import './style.css';
 import './flight-ui.css';
@@ -17,15 +18,15 @@ try{
  const resetUrl=new URL(location.href),resetToken=resetUrl.searchParams.get('resetTasks');
  try{
   const releaseKey='adriatic.tasks.reset.crossing-seas';
-  if(localStorage.getItem(releaseKey)!=='1'||(resetToken&&localStorage.getItem('adriatic.tasks.lastReset')!==resetToken)){
-   const previous=localStorage.getItem('adriatic.journal.v1');
-   if(previous)localStorage.setItem('adriatic.tasks.previous',previous);
-   localStorage.removeItem('adriatic.journal.v1');
-   for(const key of Object.keys(localStorage))if(key.startsWith('adriatic.race.')||key.startsWith('adriatic.ghost.'))localStorage.removeItem(key);
-   localStorage.setItem(releaseKey,'1');
-   if(resetToken)localStorage.setItem('adriatic.tasks.lastReset',resetToken);
+  if(sessionStorage.getItem(releaseKey)!=='1'||(resetToken&&sessionStorage.getItem('adriatic.tasks.lastReset')!==resetToken)){
+   const previous=sessionStorage.getItem('adriatic.journal.v1');
+   if(previous)sessionStorage.setItem('adriatic.tasks.previous',previous);
+   sessionStorage.removeItem('adriatic.journal.v1');
+   for(const key of Object.keys(sessionStorage))if(key.startsWith('adriatic.race.')||key.startsWith('adriatic.ghost.'))sessionStorage.removeItem(key);
+   sessionStorage.setItem(releaseKey,'1');
+   if(resetToken)sessionStorage.setItem('adriatic.tasks.lastReset',resetToken);
   }
-  resetJournalRecordsForRelease(localStorage);
+  resetJournalRecordsForRelease(sessionStorage);
  }catch{/* Storage may be disabled; the game can still start with a fresh journal. */}
  if(resetToken){resetUrl.searchParams.delete('resetTasks');history.replaceState(null,'',resetUrl);}
  const game=new Game(app);const stopLanguage=installLanguage(app);window.addEventListener('pagehide',()=>{stopLanguage();game.dispose();},{once:true});}

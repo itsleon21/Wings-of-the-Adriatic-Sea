@@ -3,7 +3,7 @@ import {islands,townYaw} from './WorldConfig.ts';import {breakwaterLayout} from 
 /** Two small lighthouses per bay, with selective real illumination and soft lens halos. */
 export class TownHarborLights{
  readonly root=new T.Group();readonly bounds:T.Box3[]=[];readonly waterLights:T.Vector4[]=[];
- private lenses:T.MeshBasicMaterial[]=[];private halos:T.SpriteMaterial[]=[];private sites:T.Vector3[]=[];private lights=[0,1].map(()=>new T.PointLight(0xffd08c,0,150,2));private active=[false,false];private strength=0;
+ private lenses:T.MeshBasicMaterial[]=[];private halos:T.SpriteMaterial[]=[];private sites:T.Vector3[]=[];private lights=[0,1].map(()=>new T.PointLight(0xffd08c,0,150,2));private lightPower=[0,0];private strength=0;
  constructor(){
   this.root.name='Harbour entrances / four illuminated small lighthouses';
   const parts=new Map<T.Material,T.BufferGeometry[]>(),plaster=new T.MeshStandardMaterial({color:0xe3d8bf,roughness:.82}),iron=new T.MeshStandardMaterial({color:0x46524b,roughness:.62,metalness:.4}),wood=new T.MeshStandardMaterial({color:0x674e39,roughness:.9});
@@ -27,6 +27,24 @@ export class TownHarborLights{
   this.root.add(...this.lights);this.setNightness(0);
  }
  setNightness(n:number){this.strength=T.MathUtils.smoothstep(n,.18,.78);this.lenses.forEach((m,i)=>m.color.setHex(i%2===0?0xffb09a:0xa1ead5).multiplyScalar(.25+this.strength*5));for(const m of this.halos)m.opacity=this.strength*.35;for(const v of this.waterLights)v.w=this.strength;this.applyLights();}
- private applyLights(){this.lights.forEach((light,i)=>light.intensity=this.active[i]?this.strength*470:0);}
- updateView(p:T.Vector3){const near=this.sites.slice().sort((a,b)=>a.distanceToSquared(p)-b.distanceToSquared(p));this.lights.forEach((light,i)=>{this.active[i]=!!near[i]&&near[i].distanceToSquared(p)<800*800;if(near[i])light.position.copy(near[i]);});this.applyLights();}
+ private applyLights(){this.lights.forEach((light,i)=>light.intensity=this.strength*this.lightPower[i]);}
+ updateView(p:T.Vector3,jettyLights:readonly T.Vector4[]=[]){
+  const near=this.sites.slice().sort((a,b)=>a.distanceToSquared(p)-b.distanceToSquared(p));
+  this.lights.forEach((light,i)=>{
+   const jetty=jettyLights[i];
+   const jettyDistance=jetty?.z?Math.hypot(p.x-jetty.x,p.y-jetty.z,p.z-jetty.y):Infinity;
+   if(jetty&&jettyDistance<105){
+    light.position.set(jetty.x,jetty.z,jetty.y);
+    light.color.setHex(i===0?0xffbd76:0xffd89e);
+    light.distance=38;
+    this.lightPower[i]=48*(1-T.MathUtils.smoothstep(jettyDistance,75,105));
+   }else{
+    light.position.copy(near[i]);
+    light.color.setHex(0xffd08c);
+    light.distance=150;
+    this.lightPower[i]=near[i].distanceToSquared(p)<800**2?470:0;
+   }
+  });
+  this.applyLights();
+ }
 }

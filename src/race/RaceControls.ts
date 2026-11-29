@@ -4,7 +4,7 @@ export class RaceControls{
  enabled=true;motionBlur=true;private pitch=0;private roll=0;private yaw=0;
  reset(){this.pitch=this.roll=this.yaw=0;}
  update(dt:number,input:FlightInput,flight:FlightController):FlightInput{
-  if(!this.enabled||flight.state!=='AIRBORNE'){this.reset();return{...input};}
+  if(input.aerobatic||!this.enabled||flight.state!=='AIRBORNE'){this.reset();return{...input};}
   if(!Number.isFinite(dt)||dt<=0)return{...input,pitch:this.pitch,roll:this.roll,yaw:this.yaw};
   const smooth=(current:number,target:number)=>{
    const reversing=current*target<0;

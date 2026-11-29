@@ -1,5 +1,6 @@
 import {coastalSound} from './CoastalSound.ts';
 import {StreamingHotelRadio} from './StreamingHotelRadio.ts';
+import {HotelRadio} from './HotelRadio.ts';
 import type {Vector3} from 'three';
 import {islands,hotelIsland,hotelScale} from '../world/WorldConfig.ts';
 interface EngineSoundState{rpm:number;cockpit:boolean;groundSpeed:number;planing:number}
@@ -9,16 +10,18 @@ const engineVoices={
  racer:{pulses:6,harmonics:[1,.54,.17,.31,.16],blades:4},
 };
 export class AudioManager {
- private hotelRadio?:StreamingHotelRadio;private hotelArrived=false;
+ private background?:StreamingHotelRadio;private nearHotel=false;
+ private hotelRadio?:HotelRadio;private hotelArrived=false;
  private taxiGain?:GainNode;private taxiFilter?:BiquadFilterNode;
  private bellClock=0;private engineFilter?:BiquadFilterNode;private splashBuffer?:AudioBuffer;private surfGain?:GainNode;private forestGain?:GainNode;private birdClock=0;private birdDelay=7;private birdIndex=0;
- private context?:AudioContext;private master?:GainNode;private engine?:OscillatorNode;private engineGain?:GainNode;private windGain?:GainNode;private rainGain?:GainNode;
+ private context?:AudioContext;private master?:GainNode;private music?:GainNode;private engine?:OscillatorNode;private engineGain?:GainNode;private windGain?:GainNode;private rainGain?:GainNode;
  private propeller?:OscillatorNode;private propellerGain?:GainNode;private engineVoice='';
- muted=false;available=true;private volume=.42;
+ muted=false;available=true;private volume=.42;private musicVolume=.42;
  async unlock(){
   try{
    if(!this.context){
     const ctx=this.context=new AudioContext();this.master=ctx.createGain();this.master.connect(ctx.destination);
+    this.music=ctx.createGain();this.music.gain.value=this.muted?0:this.musicVolume;this.music.connect(ctx.destination);
     this.engine=ctx.createOscillator();this.engineGain=ctx.createGain();const filter=this.engineFilter=ctx.createBiquadFilter();filter.type='lowpass';filter.frequency.value=310;
     this.engine.connect(filter);filter.connect(this.engineGain);this.engineGain.connect(this.master);this.engine.start();
     this.propeller=ctx.createOscillator();this.propeller.type='triangle';this.propellerGain=ctx.createGain();
@@ -40,22 +43,40 @@ export class AudioManager {
    await this.context.resume();
   }catch{this.available=false;}
  }
+ backgroundMusic(position:Vector3,paused:boolean){
+  const ctx=this.context;
+  if(!ctx||!this.music)return;
+  const distance=Math.hypot(position.x-hotelIsland.x,position.z-hotelIsland.z,position.y);
+  // A small gap between entry and exit radii avoids starting and stopping at the boundary.
+  this.nearHotel=distance<(this.nearHotel?650:550);
+  if(!this.background&&!paused&&!this.muted&&!this.nearHotel){
+   this.background=new StreamingHotelRadio(ctx,this.music,import.meta.env.BASE_URL+'audio/flight-background.mp3',undefined,1.4);
+  }
+  this.background?.update(true,.24,paused||this.muted||this.nearHotel);
+ }
  /** Local user-supplied hotel recording, sharing the game's audio unlock and master gain. */
  hotelMusic(position:Vector3,onWater:boolean,paused:boolean){
-  if(!this.context||!this.master)return;
+  if(!this.context||!this.music)return;
   const distance=Math.hypot(position.x-hotelIsland.x,position.z-hotelIsland.z);
   const rangeScale=hotelScale/Math.SQRT1_2;
   if(distance>650*rangeScale||position.y>60)this.hotelArrived=false;
   if(onWater&&distance<450*rangeScale&&position.y<25)this.hotelArrived=true;
-  if(!this.hotelRadio&&this.hotelArrived)this.hotelRadio=new StreamingHotelRadio(this.context,this.master,import.meta.env.BASE_URL+'audio/hotel-nataligino-1920.mp3');
-  this.hotelRadio?.update(this.hotelArrived,Math.max(0,Math.min(1,(650*rangeScale-distance)/(300*rangeScale)))*.30,paused);
+  if(!this.hotelArrived){
+   this.hotelRadio?.dispose();
+   this.hotelRadio=undefined;
+   return;
+  }
+  this.hotelRadio??=new HotelRadio(this.context,this.music,import.meta.env.BASE_URL+'audio/hotel-nataligino-1920.mp3');
+  this.hotelRadio.update(true,Math.max(0,Math.min(1,(650*rangeScale-distance)/(300*rangeScale)))*.30,paused);
  }
  thunder(){if(!this.context||!this.master||!this.splashBuffer||this.muted)return;const ctx=this.context,t=ctx.currentTime+1.2,source=ctx.createBufferSource(),filter=ctx.createBiquadFilter(),gain=ctx.createGain();source.buffer=this.splashBuffer;source.loop=true;filter.type='lowpass';filter.frequency.setValueAtTime(150,t);filter.frequency.exponentialRampToValueAtTime(35,t+3);gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(.55,t+.12);gain.gain.exponentialRampToValueAtTime(.001,t+3.2);source.connect(filter);filter.connect(gain);gain.connect(this.master);source.start(t);source.stop(t+3.3);source.onended=()=>{source.disconnect();filter.disconnect();gain.disconnect();};}
  setVolume(value:number){this.volume=Math.max(0,Math.min(1,value));}
+ setMusicVolume(value:number){this.musicVolume=Math.max(0,Math.min(1,value));}
  toggle(){this.muted=!this.muted;return this.muted;}
  update(throttle:number,speed:number,onWater:boolean,paused:boolean,rain=0,wind=0,aircraft='redwing',enginePitch=1,engineStopped=false,drive?:EngineSoundState){
   if(!this.context||!this.master||!this.engine||!this.engineGain||!this.windGain)return;
   const t=this.context.currentTime;this.master.gain.setTargetAtTime(this.muted||paused?0:this.volume,t,.1);
+  this.music?.gain.setTargetAtTime(this.muted?0:this.musicVolume,t,.1);
   const key=aircraft==='m5'||aircraft==='redwing'?aircraft:'racer',voice=engineVoices[key];
   if(this.engineVoice!==key){
    this.engineVoice=key;
@@ -102,5 +123,5 @@ export class AudioManager {
    g.gain.setValueAtTime(.09,t);g.gain.exponentialRampToValueAtTime(.0001,t+.42);o.start(t);o.stop(t+.45);o.onended=()=>{o.disconnect();g.disconnect();};
   }catch{this.available=false;}
  }
- dispose(){this.hotelRadio?.dispose();void this.context?.close();}
+ dispose(){this.background?.dispose();this.hotelRadio?.dispose();void this.context?.close();}
 }

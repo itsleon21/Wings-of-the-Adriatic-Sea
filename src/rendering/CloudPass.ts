@@ -4,6 +4,53 @@ import type {CloudVolumes} from './CloudVolumes.ts';
 /** Reduced-resolution volumetric integration; terrain depth still terminates each view ray. */
 export class CloudPass extends Pass{
  private target=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false,minFilter:T.NearestFilter,magFilter:T.NearestFilter});
+ // Integrate air light before compositing the cloud silhouettes. Both the shafts
+ // and the receiving surfaces sample the same moving world-space shadow field.
+ private shafts=new T.ShaderMaterial({
+  depthTest:false,depthWrite:false,blending:T.NoBlending,
+  uniforms:{sceneDepth:{value:null},logFar:{value:1},eye:{value:new T.Vector3()},
+   cameraWorld:{value:new T.Matrix4()},inverseProjection:{value:new T.Matrix4()},
+   cloudShadowMap:{value:null},cloudDrift:{value:new T.Vector2()},sun:{value:new T.Vector3()},
+   strength:{value:0},lightColor:{value:new T.Color()}},
+  vertexShader:'varying vec2 uvRay;void main(){uvRay=uv;gl_Position=vec4(position.xy,0.,1.);}',
+  fragmentShader:`varying vec2 uvRay;
+   uniform sampler2D sceneDepth,cloudShadowMap;
+   uniform mat4 cameraWorld,inverseProjection;
+   uniform vec3 eye,sun,lightColor;
+   uniform vec2 cloudDrift;
+   uniform float strength,logFar;
+   void main(){
+    vec4 view=inverseProjection*vec4(uvRay*2.-1.,1.,1.);
+    vec3 ray=normalize(mat3(cameraWorld)*view.xyz);
+    float depth=exp2(texture2D(sceneDepth,uvRay).r*logFar)-1.;
+    float reach=min(3900.,depth/max(.1,-normalize(view.xyz).z));
+    float stepLength=reach/12.,light=0.;
+    for(int i=0;i<12;i++){
+     vec3 p=eye+ray*((float(i)+.5)*stepLength);
+     vec2 ground=p.xz-p.y*sun.xz/max(.08,sun.y);
+     vec2 uv=(ground-cloudDrift)/22000.+.5;
+     float shade=texture2D(cloudShadowMap,uv).r;
+     // Transitional shadow densities trace the illuminated edges of openings.
+     float gap=smoothstep(.012,.19,shade)*(1.-smoothstep(.21,.58,shade));
+     float air=exp(-max(0.,p.y)/370.)*smoothstep(-6.,14.,p.y);
+     light+=gap*air*stepLength/1600.;
+    }
+    float forward=.18+.82*pow(max(0.,dot(ray,sun)),3.);
+    gl_FragColor=vec4(lightColor*(strength*light*forward),0.);
+   }`
+ });
+ private shaftQuad=new FullScreenQuad(this.shafts);
+ bindCloudShadows(uniforms:Record<string,T.IUniform>){
+  this.shafts.uniforms.cloudShadowMap=uniforms.cloudShadowMap;
+  this.shafts.uniforms.cloudDrift=uniforms.cloudDrift;
+ }
+ setAirLight(sun:T.Vector3,color:T.Color,elevation:number,coverage:number,rain:number){
+  const smooth=T.MathUtils.smoothstep;
+  this.shafts.uniforms.strength.value=.28*smooth(elevation,-.006,.085)*(1-smooth(elevation,.28,.65))*
+   smooth(coverage,.10,.49)*(1-smooth(coverage,.72,.97))*(1-rain);
+  this.shafts.uniforms.sun.value.copy(sun);
+  this.shafts.uniforms.lightColor.value.copy(color);
+ }
  private composite=new T.ShaderMaterial({depthTest:false,depthWrite:false,uniforms:{tDiffuse:{value:null},clouds:{value:this.target.texture},sceneDepth:{value:null},texel:{value:new T.Vector2(1,1)},logFar:{value:1}},vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:`uniform sampler2D tDiffuse;uniform sampler2D clouds;uniform sampler2D sceneDepth;uniform vec2 texel;uniform float logFar;varying vec2 vUv;
 float viewDepth(vec2 uv){return exp2(texture2D(sceneDepth,uv).r*logFar)-1.;}
 void main(){
@@ -27,8 +74,16 @@ void main(){
   this.volumes.setView(this.camera);
   this.volumes.setSceneDepth(read.depthTexture,this.target.width,this.target.height,this.camera.far);
   const clear=new T.Color();renderer.getClearColor(clear);const alpha=renderer.getClearAlpha(),auto=renderer.autoClear;renderer.autoClear=true;renderer.setClearColor(0x000000,0);
-  try{renderer.setRenderTarget(this.target);renderer.clear();renderer.render(this.scene,this.camera);}finally{renderer.setClearColor(clear,alpha);renderer.autoClear=auto;}
+  try{renderer.setRenderTarget(this.target);renderer.clear();renderer.autoClear=false;
+   const u=this.shafts.uniforms;
+   if(u.strength.value>.0001&&read.depthTexture&&u.cloudShadowMap.value){
+    u.sceneDepth.value=read.depthTexture;u.logFar.value=Math.log2(this.camera.far+1);
+    u.eye.value.setFromMatrixPosition(this.camera.matrixWorld);
+    u.cameraWorld.value.copy(this.camera.matrixWorld);u.inverseProjection.value.copy(this.camera.projectionMatrixInverse);
+    this.shaftQuad.render(renderer);
+   }
+   renderer.render(this.scene,this.camera);}finally{renderer.setClearColor(clear,alpha);renderer.autoClear=auto;}
   this.composite.uniforms.tDiffuse.value=read.texture;this.composite.uniforms.sceneDepth.value=read.depthTexture;this.composite.uniforms.texel.value.set(1/this.target.width,1/this.target.height);this.composite.uniforms.logFar.value=Math.log2(this.camera.far+1);renderer.setRenderTarget(this.renderToScreen?null:write);this.quad.render(renderer);
  }
- dispose(){this.target.dispose();this.composite.dispose();this.quad.dispose();}
+ dispose(){this.target.dispose();this.composite.dispose();this.quad.dispose();this.shafts.dispose();this.shaftQuad.dispose();}
 }

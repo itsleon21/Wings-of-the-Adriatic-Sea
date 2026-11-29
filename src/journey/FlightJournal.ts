@@ -2,13 +2,13 @@ import {canTalkToPirateCrew,pirateBoatStop} from './AirPirate.ts';
 import {coveCampSite} from '../world/CoveCamp.ts';
 import {landingProfile} from '../aircraft/LandingGuidance.ts';
 import {resolveAircraftId} from '../aircraft/AircraftCatalog.ts';
-import {mooringSites} from '../world/Moorings.ts';
+import {harborRoutePoint,mooringSites} from '../world/Moorings.ts';
 import {storyJobs,storyJob,storyStepTarget,airPirateJobId} from './StoryMissions.ts';
 import {FlightAssessment,reputationContracts} from './FlightAssessment.ts';
 import type {Settlement} from './FlightAssessment.ts';
 import type {Role} from '../upgrades/Workshop.ts';
 import {Workshop} from '../upgrades/Workshop.ts';
-import {aircraftJobs,jobWaypoint} from './AircraftJobs.ts';
+import {aircraftJobs,clubActivities,jobWaypoint} from './AircraftJobs.ts';
 import type {AviationJob} from './AircraftJobs.ts';
 import {islands as coreIslands,hotelIsland} from '../world/WorldConfig.ts';
 const islands=[...coreIslands,hotelIsland];
@@ -24,7 +24,7 @@ export const commissions=[
 
 ];
 export interface MailProgress {phase:'departure'|'cruise'|'approach';event:'unseen'|'offered'|'accepted'|'declined'|'completed'}
-export interface JournalSave {version:1;storyEvents?:Record<string,'declined'|'completed'>;discoveries?:string[];mail?:Record<string,MailProgress>;storyProgress?:Record<string,number>;visited:string[];docked:string[];completed:string[];entries:string[];airSeconds:number;distance:number;photos:number;raceWinner:boolean;recordCommissions?:string[];livery:'original'|'azure'|'ivory'}
+export interface JournalSave {version:1;storyEvents?:Record<string,'accepted'|'declined'|'completed'>;discoveries?:string[];mail?:Record<string,MailProgress>;storyProgress?:Record<string,number>;visited:string[];docked:string[];completed:string[];entries:string[];airSeconds:number;distance:number;photos:number;raceWinner:boolean;recordCommissions?:string[];livery:'original'|'azure'|'ivory'}
 const empty=():JournalSave=>({version:1,visited:[],docked:[],completed:[],entries:[],airSeconds:0,distance:0,photos:0,raceWinner:false,livery:'original'});
 export class FlightJournal {
  readonly workshop:Workshop;readonly assessment=new FlightAssessment();pendingSettlement?:Settlement;lastSettlement?:Settlement;
@@ -46,15 +46,22 @@ export class FlightJournal {
   if(!this.story||this.story.id===airPirateJobId)return undefined;
   return this.data.storyEvents?.[this.story.id]??this.storyRequestState;
  }
+ get routeChoice(){
+  if(this.stopIndex!==1)return;
+  if(this.story?.id==='story-m5-1')return {island:'lighthouse',height:145,name:'灯塔外海合影',prompt:'莉娜想选明信片的封面。沿原线拍小镇红瓦，或改飞灯塔外海，平稳取景三秒。两线都接续花园酒店。',accept:'改飞灯塔',direct:'拍小镇红瓦'};
+  if(this.story?.id==='story-mc-1')return {island:'town',height:220,name:'小镇外海高速校验',prompt:'机械师给出两条试飞线。走松林完成航向检查，或改飞小镇外海，以至少280 km/h平飞三秒。两线都接续珊瑚岛测速。',accept:'飞高速校验线',direct:'走松林航线'};
+ }
  get storyRequestTarget(){
   const s=this.storyStage;if(!s)return undefined;
+  const choice=this.routeChoice;
+  if(choice)return {name:choice.name,position:harborRoutePoint(choice.island,choice.height,850)};
   const d=islands.find(d=>d.id===s.island)??islands.find(d=>d.id==='pine')!;
   return{name:this.aircraft==='m5'?'乘客加拍海岸全景':this.aircraft==='mc72'?'机械师追加平飞检查':'巡护员追加沿岸侦察',
    position:{x:d.x-d.rx-280,y:this.aircraft==='mc72'?250:150,z:d.z+180}};
  }
  chooseStoryRequest(accept:boolean){
   if(!this.story||!['offered','accepted'].includes(this.storyRequest??''))return;
-  if(accept){this.storyRequestState='accepted';this.storySteady=0;}
+  if(accept){this.data.storyEvents??={};this.data.storyEvents[this.story.id]='accepted';this.storySteady=0;this.persist();}
   else{this.data.storyEvents??={};this.data.storyEvents[this.story.id]='declined';this.persist();}
  }
  get guidedMail(){return this.active?.id==='post'||this.active?.id==='return-post';}
@@ -76,7 +83,7 @@ export class FlightJournal {
  get nextStory(){return storyJobs.find(j=>j.aircraft===this.aircraft&&!this.data.completed.includes(j.id)&&(!j.previous||this.data.completed.includes(j.previous)));}
  storyLocked(id:string){const j=storyJob(id);return !!j?.previous&&!this.data.completed.includes(j.previous);}
  canBoard(id:string,berth?:string){const j=storyJob(id);return !!berth&&((['post','return-post'].includes(id)&&!!this.data.mail?.[id])||berth===this.jobs.find(c=>c.id===id)?.from||!!j&&(this.data.storyProgress?.[id]??0)>0);}
- private advanceStory(){const j=this.story;if(!j)return;const completed=j.steps[this.stopIndex];this.stopIndex++;this.data.storyProgress??={};this.data.storyProgress[j.id]=this.stopIndex;this.note('故事进展 · '+completed.title+' · '+completed.message);if(this.stopIndex>=j.steps.length){if(!this.data.completed.includes(j.id)){this.data.completed.push(j.id);this.settle(j.title,this.aircraft==='m5'?'tourism':this.aircraft==='mc72'?'racing':'rescue');}this.active=undefined;this.note('章节完成 · '+j.title);}this.persist();}
+ private advanceStory(alternateTitle?:string){const j=this.story;if(!j)return;const completed=j.steps[this.stopIndex];this.stopIndex++;this.data.storyProgress??={};this.data.storyProgress[j.id]=this.stopIndex;this.note('故事进展 · '+(alternateTitle??completed.title+' · '+completed.message));if(this.stopIndex>=j.steps.length){if(!this.data.completed.includes(j.id)){this.data.completed.push(j.id);this.settle(j.title,this.aircraft==='m5'?'tourism':this.aircraft==='mc72'?'racing':'rescue');}this.active=undefined;this.note('章节完成 · '+j.title);}this.persist();}
  private pirateDepartureReady=false;
  get pirateBoatVisible(){return this.active?.id===airPirateJobId&&this.stopIndex>=2;}
  get pirateWreckVisible(){return this.active?.id===airPirateJobId&&this.stopIndex>=4;}
@@ -91,7 +98,16 @@ export class FlightJournal {
  private stopIndex=0;
  private scenicStops=['coral','lighthouse','town','cove','pine','harbor'].map(id=>{const d=islands.find(i=>i.id===id)!;return {name:d.name,position:{x:d.x+d.rx+120,y:150,z:d.z}};});
  get activeJob(){return this.jobs.find(c=>c.id===this.active?.id);}
- get scenicStop(){if(this.storyRequest==='accepted')return this.storyRequestTarget;if(this.active?.id==='hotel-scenic'&&this.tourRequest==='accepted')return this.tourPhotoTarget;if(this.mailProgress?.event==='accepted')return this.mailPhotoTarget;if(this.storyStage)return storyStepTarget(this.storyStage);const c=this.activeJob;return c?.stops?.[this.stopIndex]?jobWaypoint(c.stops[this.stopIndex]):this.active?.id==='passengers'?this.scenicStops[this.stopIndex]:undefined;}
+ activityTarget?:ReturnType<typeof jobWaypoint>;
+ festivalStage=0;
+ activitySeconds=0;
+ recordActivityPhoto(framed:boolean,companion:boolean){
+  this.photo();
+  if(this.active?.id!=='sunset-card'||this.active.observed)return;
+  if(!framed)return '请在17至20时靠近酒店，将酒店放进取景框';
+  this.active.observed=true;const title=companion?'双翼与晚霞':'酒店的晚霞';this.note(title);return title+' · 请靠泊酒店交片';
+ }
+ get scenicStop(){if(this.active&&!this.active.observed&&this.activityTarget)return this.activityTarget;if(this.storyRequest==='accepted')return this.storyRequestTarget;if(this.active?.id==='hotel-scenic'&&this.tourRequest==='accepted')return this.tourPhotoTarget;if(this.mailProgress?.event==='accepted')return this.mailPhotoTarget;if(this.storyStage)return storyStepTarget(this.storyStage);const c=this.activeJob;return c?.stops?.[this.stopIndex]?jobWaypoint(c.stops[this.stopIndex]):this.active?.id==='passengers'?this.scenicStops[this.stopIndex]:undefined;}
  get stepCount(){if(this.story)return this.story.steps.length;return this.activeJob?.stops?.length??6;}
  get rescueRemaining(){return Math.max(0,5-this.rescueSeconds);}
  private rescueSeconds=0;private jobSeconds=0;
@@ -112,16 +128,16 @@ export class FlightJournal {
   this.tourRequest=accept?'accepted':'declined';this.tourPhotoSeconds=0;
   this.note(accept?'乘客：谢谢！想从海上拍下酒店，请按罗盘去取景。':'乘客：好的，按原航线返回酒店。');
  }
- readonly jobs:AviationJob[]=[{id:'hotel-scenic',aircraft:'m5',from:'hotel',to:'hotel',title:'酒店晨风观光',detail:'在花园酒店接客，低速飞临珊瑚浅海，再返回酒店。乘客可能提出取景请求，可接受或跳过；保持平稳能获得更高评价。',stops:[{island:'coral',name:'珊瑚浅海观景',altitude:120,maxKmh:145},{island:'hotel',name:'酒店返航观景',altitude:110,maxKmh:145}]}, ...commissions,...storyJobs,...aircraftJobs,...reputationContracts,this.charter,{id:'passengers',from:'hotel',to:'hotel',title:'群岛观光包机',detail:'在酒店栈桥迎接旅客，依罗盘游览六岛。海拔40–350米飞近各观景点，最后返回酒店送客。'},{id:'rescue',from:'harbor',to:'harbor',title:'外海救援电报',detail:'按罗盘指向前往灯塔岛附近失去动力的渔船。循闪烁三角标记，着水后在船旁35米内静止5秒即可完成救援（速度不超过2 km/h）。'}];
+ readonly jobs:AviationJob[]=[{id:'hotel-scenic',aircraft:'m5',from:'hotel',to:'hotel',title:'酒店晨风观光',detail:'在花园酒店接客，低速飞临珊瑚浅海，再返回酒店。乘客可能提出取景请求，可接受或跳过；保持平稳能获得更高评价。',stops:[{island:'coral',name:'珊瑚浅海观景',altitude:120,maxKmh:145},{island:'hotel',name:'酒店返航观景',altitude:110,maxKmh:145}]}, ...clubActivities,...commissions,...storyJobs,...aircraftJobs,...reputationContracts,this.charter,{id:'passengers',from:'hotel',to:'hotel',title:'群岛观光包机',detail:'在酒店栈桥迎接旅客，依罗盘游览六岛。海拔40–350米飞近各观景点，最后返回酒店送客。'},{id:'rescue',from:'harbor',to:'harbor',title:'外海救援电报',detail:'按罗盘指向前往灯塔岛附近失去动力的渔船。循闪烁三角标记，着水后在船旁35米内静止5秒即可完成救援（速度不超过2 km/h）。'}];
  pickup(){if(this.active?.id!=='rescue')return false;if(!this.data.completed.includes('rescue'))this.data.completed.push('rescue');this.settle('外海救援电报','rescue');this.active=undefined;this.note('救援完成 · 灯塔外海船员已安全接回');return true;}
  landing(sink:number,bank:number){this.assessment.landing(sink,bank);const angle=Math.abs(bank)*180/Math.PI;const grade=sink<1&&angle<4?'轻柔着水':sink<2&&angle<8?'平稳着水':'着水成功';const text=grade+' · 下沉 '+sink.toFixed(1)+' m/s · 坡度 '+Math.round(angle)+'°';this.note(text);return text;}
  data=empty();active?:{id:string;observed:boolean};private saveTime=0;private previous?:{x:number;z:number};private storage?:Pick<Storage,'getItem'|'setItem'>;
- constructor(storage?:Pick<Storage,'getItem'|'setItem'>){this.workshop=new Workshop(storage);try{this.storage=storage??globalThis.localStorage;const v=JSON.parse(this.storage?.getItem('adriatic.journal.v1')??'null');if(v?.version===1){this.data.discoveries=Array.isArray(v.discoveries)&&v.discoveries.includes('cove-logbook')?['cove-logbook']:[];this.data.mail={};for(const id of ['post','return-post']){const m=v.mail?.[id];if(m&&['departure','cruise','approach'].includes(m.phase)&&['unseen','offered','accepted','declined','completed'].includes(m.event))this.data.mail[id]={phase:m.phase,event:m.event};}this.data.storyEvents={};for(const j of storyJobs){const state=v.storyEvents?.[j.id];if(state==='declined'||state==='completed')this.data.storyEvents[j.id]=state;}this.data.storyProgress={};for(const j of storyJobs){const n=v.storyProgress?.[j.id];if(Number.isInteger(n)&&n>=0&&n<j.steps.length)this.data.storyProgress[j.id]=n;}const ids=islands.map(d=>d.id);for(const key of ['visited','docked','completed'] as const)this.data[key]=Array.isArray(v[key])?[...new Set<string>(v[key].filter((s:unknown)=>typeof s==='string'&&(key==='completed'?[...this.jobs.map(c=>c.id),'secret']:ids).includes(s)))]:[];this.data.entries=Array.isArray(v.entries)?v.entries.filter((s:unknown)=>typeof s==='string'&&s.length<180).slice(-40):[];for(const key of ['airSeconds','distance','photos'] as const)this.data[key]=Number.isFinite(v[key])?Math.max(0,Math.min(1e8,v[key])):0;if(Array.isArray(v.recordCommissions))this.data.recordCommissions=this.data.completed.filter(id=>v.recordCommissions.includes(id));this.data.raceWinner=v.raceWinner===true;this.data.livery=v.livery==='azure'||v.livery==='ivory'?v.livery:'original';if(!this.unlocked(this.data.livery))this.data.livery='original';}}catch{}}
+ constructor(storage?:Pick<Storage,'getItem'|'setItem'>){this.workshop=new Workshop(storage);try{this.storage=storage??globalThis.sessionStorage;const v=JSON.parse(this.storage?.getItem('adriatic.journal.v1')??'null');if(v?.version===1){this.data.discoveries=Array.isArray(v.discoveries)&&v.discoveries.includes('cove-logbook')?['cove-logbook']:[];this.data.mail={};for(const id of ['post','return-post']){const m=v.mail?.[id];if(m&&['departure','cruise','approach'].includes(m.phase)&&['unseen','offered','accepted','declined','completed'].includes(m.event))this.data.mail[id]={phase:m.phase,event:m.event};}this.data.storyEvents={};for(const j of storyJobs){const state=v.storyEvents?.[j.id];if(state==='accepted'||state==='declined'||state==='completed')this.data.storyEvents[j.id]=state;}this.data.storyProgress={};for(const j of storyJobs){const n=v.storyProgress?.[j.id];if(Number.isInteger(n)&&n>=0&&n<j.steps.length)this.data.storyProgress[j.id]=n;}const ids=islands.map(d=>d.id);for(const key of ['visited','docked','completed'] as const)this.data[key]=Array.isArray(v[key])?[...new Set<string>(v[key].filter((s:unknown)=>typeof s==='string'&&(key==='completed'?[...this.jobs.map(c=>c.id),'secret']:ids).includes(s)))]:[];this.data.entries=Array.isArray(v.entries)?v.entries.filter((s:unknown)=>typeof s==='string'&&s.length<180).slice(-40):[];for(const key of ['airSeconds','distance','photos'] as const)this.data[key]=Number.isFinite(v[key])?Math.max(0,Math.min(1e8,v[key])):0;if(Array.isArray(v.recordCommissions))this.data.recordCommissions=this.data.completed.filter(id=>v.recordCommissions.includes(id));this.data.raceWinner=v.raceWinner===true;this.data.livery=v.livery==='azure'||v.livery==='ivory'?v.livery:'original';if(!this.unlocked(this.data.livery))this.data.livery='original';}}catch{}}
  persist(){try{this.storage?.setItem('adriatic.journal.v1',JSON.stringify(this.data));}catch{}}
  private note(text:string){this.data.entries.push(new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date())+' · '+text);this.data.entries=this.data.entries.slice(-40);this.persist();}
  unlocked(id:string){return id==='original'||id==='azure'&&this.data.visited.length>=3||id==='ivory'&&((this.data.recordCommissions??this.data.completed).length>=2||this.data.raceWinner);}
  selectLivery(id:string){if(!this.unlocked(id)||!['original','azure','ivory'].includes(id))return false;this.data.livery=id as JournalSave['livery'];this.persist();return true;}
- accept(id:string,berth?:string){const c=this.jobs.find(c=>c.id===id);if(!this.allowed(id)||!c||this.active||!this.canBoard(id,berth)||(!['passengers','charter','hotel-scenic'].includes(id)&&this.data.completed.includes(id)))return false;this.storyRequestState='unseen';this.storySteady=0;this.pirateDepartureReady=false;this.tourRequest='unseen';this.tourPhotoSeconds=0;this.mailHint='按 F 解缆，离开栈桥后加速起飞';this.mailApproach=false;this.assessment.reset();this.steadyPhotoSeconds=0;this.stopIndex=storyJob(id)?this.data.storyProgress?.[id]??0:0;this.rescueSeconds=0;this.jobSeconds=0;if(['post','return-post'].includes(id)){this.data.mail??={};this.data.mail[id]??={phase:'departure',event:'unseen'};this.mailApproach=this.data.mail[id].phase==='approach';}this.active={id,observed:!c.stops?.length&&id!=='passengers'&&!c.via&&id!=='rescue'};this.note('接取委托 · '+c.title);return true;}
+ accept(id:string,berth?:string){const c=this.jobs.find(c=>c.id===id);if(!this.allowed(id)||!c||this.active||!this.canBoard(id,berth)||(!['passengers','charter','hotel-scenic'].includes(id)&&this.data.completed.includes(id)))return false;this.storyRequestState='unseen';this.storySteady=0;this.pirateDepartureReady=false;this.tourRequest='unseen';this.tourPhotoSeconds=0;this.mailHint='按 F 解缆，离开栈桥后加速起飞';this.mailApproach=false;this.assessment.reset();this.steadyPhotoSeconds=0;this.stopIndex=storyJob(id)?this.data.storyProgress?.[id]??0:0;this.rescueSeconds=0;this.jobSeconds=0;if(['post','return-post'].includes(id)){this.data.mail??={};this.data.mail[id]??={phase:'departure',event:'unseen'};this.mailApproach=this.data.mail[id].phase==='approach';}this.activityTarget=undefined;this.activitySeconds=0;this.festivalStage=0;this.active={id,observed:!['sunset-card','escort-flyingboat','bay-festival'].includes(id)&&!c.stops?.length&&id!=='passengers'&&!c.via&&id!=='rescue'};this.note('接取委托 · '+c.title);return true;}
  cancel(){if(this.active){this.note('取消委托 · '+this.jobs.find(c=>c.id===this.active!.id)!.title);this.active=undefined;}}
  interruptForRecovery(){
   this.previous=undefined;
@@ -129,7 +145,7 @@ export class FlightJournal {
   this.pirateDepartureReady=false;
  }
  resetFlight(){this.interruptForRecovery();this.cancel();this.persist();}
- update(dt:number,p:{x:number;y:number;z:number},airborne:boolean,berth?:string,speedKmh=0,bank=0,coralSignal=false,recordVisit=true){
+ update(dt:number,p:{x:number;y:number;z:number},airborne:boolean,berth?:string,speedKmh=0,bank=0,coralSignal=false,recordVisit=true,seaMail=false){
   if(!Number.isFinite(dt)||dt<=0||dt>.2||![p.x,p.y,p.z].every(Number.isFinite))return [];
   this.saveTime+=dt;if(this.saveTime>=30){this.saveTime=0;this.persist();}
   const messages:string[]=[];
@@ -166,7 +182,9 @@ export class FlightJournal {
    const steady=airborne&&speedOK&&Math.abs(bank)<Math.PI/18&&Math.abs(p.y-target.position.y)<45&&Math.hypot(p.x-target.position.x,p.z-target.position.z)<300;
    this.storySteady=steady?this.storySteady+dt:0;
    if(this.storySteady>=3-1e-7){
+    const alternate=this.routeChoice;
     this.data.storyEvents??={};this.data.storyEvents[this.story!.id]='completed';if(this.aircraft==='m5')this.photo();this.persist();
+    if(alternate)this.advanceStory(alternate.name+'完成');
     messages.push('临时委托完成 · 本章结算额外40航空币，最多增加2点声望 · 继续原航程');
    }
    return messages;
@@ -183,7 +201,7 @@ export class FlightJournal {
     passed=this.steadyPhotoSeconds>=s.photoSeconds-1e-7;
     if(passed){this.photo();this.steadyPhotoSeconds=0;}
    }
-   if(passed){const title=s.title;this.advanceStory();messages.push(s.brief?s.message:'故事进展 · '+title+(this.active?' · '+this.storyStage?.title:' · 本章完成'));}return messages;
+   if(passed){if(this.routeChoice){this.data.storyEvents??={};this.data.storyEvents[this.story!.id]='declined';}const title=s.title;this.advanceStory();messages.push(s.brief?s.message:'故事进展 · '+title+(this.active?' · '+this.storyStage?.title:' · 本章完成'));}return messages;
   }
   if(this.active?.id==='hotel-scenic'){
    if(this.stopIndex>=1&&this.tourRequest==='unseen')this.tourRequest='offered';
@@ -197,8 +215,8 @@ export class FlightJournal {
   }
   const stop=this.scenicStop,step=job?.stops?.[this.stopIndex];
   const altitudeOK=step?Math.abs(p.y-stop!.position.y)<75:p.y>=40&&p.y<=350;
-  if(!this.guidedMail&&stop&&airborne&&altitudeOK&&speedKmh>=(step?.minKmh??0)&&speedKmh<=(step?.maxKmh??Infinity)&&Math.hypot(p.x-stop.position.x,p.z-stop.position.z)<260){this.stopIndex++;messages.push('航程打卡 · '+stop.name+' '+this.stopIndex+'/'+this.stepCount);if(!this.scenicStop)this.active!.observed=true;}
-  const c=this.jobs.find(c=>c.id===this.active?.id);if(c&&this.active){const target=c.via?islands.find(d=>d.id===c.via):undefined;if(target&&p.y>=60&&p.y<=250&&Math.hypot(p.x-target.x-target.rx-350,p.z-target.z)<220){this.active.observed=true;}if(berth===c.to&&this.active.observed){if(!this.data.completed.includes(c.id))this.data.completed.push(c.id);if(c.id==='charter'){this.charter=this.drawCharter(c.to);this.jobs[this.jobs.indexOf(c)]=this.charter;}this.settle(c.title,this.aircraft==='m5'?'tourism':this.aircraft==='mc72'?'racing':'rescue');this.active=undefined;this.note('完成委托 · '+c.title);messages.push('委托完成 · '+c.title);}}
+  if(!this.activityTarget&&!this.guidedMail&&stop&&airborne&&altitudeOK&&speedKmh>=(step?.minKmh??0)&&speedKmh<=(step?.maxKmh??Infinity)&&Math.hypot(p.x-stop.position.x,p.z-stop.position.z)<260){this.stopIndex++;messages.push('航程打卡 · '+stop.name+' '+this.stopIndex+'/'+this.stepCount);if(!this.scenicStop)this.active!.observed=true;}
+  const c=this.jobs.find(c=>c.id===this.active?.id);if(c&&this.active){const target=c.via?islands.find(d=>d.id===c.via):undefined;if(target&&p.y>=60&&p.y<=250&&Math.hypot(p.x-target.x-target.rx-350,p.z-target.z)<220){this.active.observed=true;}if(c.id==='packet-ferry'&&(seaMail||berth==='hotel'))this.note(seaMail?'邮戳 · 海上交邮':'邮戳 · 码头交邮');if((berth===c.to||seaMail&&c.id==='packet-ferry')&&this.active.observed){if(!this.data.completed.includes(c.id))this.data.completed.push(c.id);if(c.id==='charter'){this.charter=this.drawCharter(c.to);this.jobs[this.jobs.indexOf(c)]=this.charter;}this.settle(c.title,this.aircraft==='m5'?'tourism':this.aircraft==='mc72'?'racing':'rescue');this.active=undefined;this.note('完成委托 · '+c.title);messages.push('委托完成 · '+c.title);}}
   return messages;
  }
  photo(){this.data.photos++;this.note('摄影留念 · 第'+this.data.photos+'张');}

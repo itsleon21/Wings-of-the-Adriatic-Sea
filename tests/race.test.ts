@@ -9,11 +9,12 @@ test('simultaneous start, ordered point-to-point gates, finish and clean retries
  const r=new RaceManager();r.update(3,new T.Vector3(),new T.Vector3());assert.equal(r.state,'RUNNING');r.update(1,new T.Vector3(),new T.Vector3());assert.equal(r.elapsed,1);cross(r,1);assert.equal(r.index,0);
  for(let i=0;i<raceCourse.length;i++)assert.equal(cross(r,i),true);assert.equal(r.state,'COMPLETED');assert.equal(r.index,raceCourse.length-1);assert.equal(r.lap,1);assert.equal(r.sectors.length,raceCourse.length);const elapsed=r.elapsed;r.update(100,new T.Vector3(),new T.Vector3());assert.equal(r.elapsed,elapsed);r.reset();assert.equal(r.state,'COUNTDOWN');assert.equal(r.elapsed,0);r.fail();assert.equal(cross(r,0),false);
 });
-test('race follows the harbour circuit in order and clears terrain inside the chart',()=>{
- assert.deepEqual(raceCourse.map(g=>g.islandId),['harbor','town','coral','hotel','pine','lighthouse','harbor']);
+test('hotel-to-harbour race gates face the incoming flight path and clear terrain inside the chart',()=>{
+ assert.deepEqual(raceCourse.map(g=>g.islandId),['hotel','pine','town','coral','harbor']);
  const route=[raceLaunch,...raceCourse.map(g=>g.position)];
  for(let leg=1;leg<route.length;leg++){
   const start=route[leg-1],end=route[leg];
+  assert.ok(end.clone().sub(start).normalize().dot(raceCourse[leg-1].normal) > .999999);
   for(let sample=0;sample<=100;sample++){
    const p=start.clone().lerp(end,sample/100);
    assert.ok(Math.abs(p.x)<5750&&Math.abs(p.z)<5750,'inside map');
@@ -22,7 +23,7 @@ test('race follows the harbour circuit in order and clears terrain inside the ch
   }
  }
 });
-test('dedicated racing catalog does not leak into free exploration selection',()=>{assert.equal(aircraftCatalog.length,3);assert.equal(raceAircraftCatalog.length,3);for(const a of raceAircraftCatalog){assert.equal(isAircraftId(a.id),false);assert.equal(resolveAircraftId('?aircraft='+a.id,null),'redwing');assert.equal(a.tuning.aerobatics,false);}assert.equal(new Set(raceAircraftCatalog.map(a=>a.tuning.turnRate)).size,3);});
+test('dedicated racing catalog does not leak into free exploration selection',()=>{assert.equal(aircraftCatalog.length,3);assert.equal(raceAircraftCatalog.length,3);for(const a of raceAircraftCatalog){assert.equal(isAircraftId(a.id),false);assert.equal(resolveAircraftId('?aircraft='+a.id,null),'redwing');assert.equal(a.tuning.aerobatics,true);}assert.equal(new Set(raceAircraftCatalog.map(a=>a.tuning.turnRate)).size,3);});
 test('all three racers physically take off on the moving sea and reset at their own float waterline',()=>{
  for(const a of raceAircraftCatalog){const f=new FlightController(false,a.tuning);f.setWaterSurface((x,z,time)=>sampleOceanWaves(x,z,time,.25));f.moorAt(raceLaunch.x,raceLaunch.z,raceHeading);for(let i=0;i<26*60;i++)f.update(1/60,{pitch:.9,roll:0,yaw:0,throttle:1});assert.equal(f.state,'AIRBORNE',a.id);assert.ok(f.altitude>20);f.reset();assert.equal(f.throttle,0);assert.equal(f.state,'ON_WATER');assert.ok(f.position.equals(f.previousPosition));}
 });
@@ -40,7 +41,7 @@ test('exported racing silhouettes retain metre-scale reference dimensions and co
    bounds.union(box);if(/hard-chine stepped float/.test(n.name??''))floats.push(box);for(const child of n.children??[])walk(child,matrix);
   };
   for(const index of g.scenes[g.scene??0].nodes)walk(index,new T.Matrix4());const size=bounds.getSize(new T.Vector3());assert.ok(Math.abs(size.x-a.span)<.03,a.id+' span');assert.ok(Math.abs(size.z-a.length)<.03,a.id+' overall length');assert.ok(a.id==='m67'?Math.abs(size.y-2.97)<.03:size.y>3.3&&size.y<4,a.id+' height');assert.equal(floats.length,2);
-  for(const f of floats){const size=f.getSize(new T.Vector3());assert.ok(size.z>6&&size.z<7);assert.ok(size.y>.60&&size.y<.85);assert.ok(f.max.y<-.85&&f.min.y<-(a.id==='m67'?1.55:1.75));}
+  for(const f of floats){const size=f.getSize(new T.Vector3());if(a.id==='s6')assert.ok(Math.abs(size.z-5.9182)<.01);else assert.ok(size.z>6&&size.z<7);assert.ok(size.y>.60&&size.y<.85);assert.ok(f.max.y<-.85&&f.min.y<-(a.id==='m67'?1.55:1.75));}
   assert.ok(floats[0].getCenter(new T.Vector3()).x*floats[1].getCenter(new T.Vector3()).x<0);assert.ok(g.meshes.reduce((sum:number,m:{primitives:unknown[]})=>sum+m.primitives.length,0)<40,'static batching must preserve a small draw budget');
   if(a.id==='s6')assert.ok(g.materials.find((m:{name:string})=>m.name==='S6 mixed manufactured skin').pbrMetallicRoughness.metallicRoughnessTexture);
   if(a.id==='gloster6')assert.ok(g.materials.find((m:{name:string})=>m.name==='Gloster golden metallic skin').pbrMetallicRoughness.metallicFactor>.3);
@@ -56,5 +57,21 @@ test('each racer completes the point-to-point course with assisted flight contro
     input={pitch:clamp((p.position.y-f.position.y)*.018-f.velocity.y*.13,-.18,.20)/a.tuning.maxPitch,roll:clamp(-error*2,-1,1),yaw:0,throttle:clamp((.72-f.throttle)*5,-1,1)};
    }f.update(1/60,controls.update(1/60,input,f));r.update(1/60,f.previousPosition,f.position);if(r.state==='RUNNING'||r.state==='COMPLETED')ghost.record(r.elapsed,f.position,f.orientation,r.state==='COMPLETED',r.sectors);assert.notEqual(f.state,'CRASHED',a.id);for(const d of allLandforms)assert.ok(f.position.y>terrainHeight(d,f.position.x,f.position.z)+1,a.id);
   }assert.equal(r.state,'COMPLETED',a.id+' gate '+r.index+' lap '+r.lap);assert.equal(r.lap,1);assert.ok(ghost.best,a.id+' complete ghost');assert.equal(ghost.best.time,r.elapsed);assert.equal(ghost.best.sectors.length,raceCourse.length);ghost.dispose();
+ }
+});
+
+test('British racers keep the drawing stations for float bows, propellers and seat viewpoints',()=>{
+ for(const a of raceAircraftCatalog.filter(a=>a.id==='s6'||a.id==='gloster6')){
+  const b=readFileSync(new URL('../public/models/'+a.modelFile,import.meta.url));
+  const g=JSON.parse(b.toString('utf8',20,20+b.readUInt32LE(12)));
+  const part=(name:string)=>g.nodes.find((n:{name:string})=>n.name===name);
+  const pivot=part('PropellerPivot'),pontoon=part('Port hard-chine stepped float');
+  const sections=g.meshes[pontoon.mesh].primitives.map((p:{attributes:{POSITION:number}})=>g.accessors[p.attributes.POSITION]);
+  const bow=Math.min(...sections.map((s:{min:number[]})=>s.min[2]));
+  const lead=pivot.translation[2]-bow;
+  assert.ok(a.id==='gloster6'?lead>1&&lead<1.16:lead>.08&&lead<.20);
+  assert.ok(Math.abs(a.cockpitEye[2]-(a.id==='gloster6'?.13:.62))<.1);
+  const cooler=g.materials.find((m:{name:string})=>m.name.includes('cooling skin'));
+  assert.ok(cooler.normalTexture&&part('Elevator').children.length===2);
  }
 });

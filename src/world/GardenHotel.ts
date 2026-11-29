@@ -1,3 +1,4 @@
+import {AircraftModel} from '../aircraft/AircraftModel.ts';
 import {buildHarborBoat} from './VesselModel.ts';
 import {LighthouseBeacon} from './LighthouseBeacon.ts';
 import {foliateCrown,cypressCrown} from './PlantGeometry.ts';
@@ -90,7 +91,7 @@ export class GardenHotel{
   }
   this.nightBoats.name='Hotel / night visitors at both jetties';
   const berthLights=new T.MeshBasicMaterial({color:0xffd095,toneMapped:false});
-  for(const [i,slot] of [[-132,260,0],[180,-44,Math.PI/2],[216,-4,Math.PI/2]].entries()){
+  for(const [i,slot] of [[-132,260,0],[-132,236,0],[216,-4,Math.PI/2],[161,1,Math.PI/2],[-196,247,.3],[-245,187,-.35],[288,-75,1.23],[310,19,1.72]].entries()){
    const boat=buildHarborBoat(i+1);
    boat.name='Hotel / night jetty berth '+(i+1);
    boat.scale.setScalar(1.3);boat.position.set(slot[0]*hotelWidthScale,.35,slot[1]);boat.rotation.y=slot[2];
@@ -114,13 +115,15 @@ export class GardenHotel{
    const delta=new T.Vector3(0,21.05,-48*1.6),rail=new T.BoxGeometry(.65,.65,delta.length());
    const rotation=new T.Euler(Math.atan2(21.05,48*1.6),0,0);add(rail,trim,x,17.675,194.5-24*1.6,rotation);
   }
-  const tender=buildHarborBoat(3);tender.name='Hotel jetty / moored tender';
-  tender.scale.setScalar(1.35*1.05);tender.position.set(-92*hotelWidthScale,.35,220);this.root.add(tender);this.root.updateMatrixWorld(true);blockers.push(new T.Box3().setFromObject(tender));
-  // Two visible mooring ropes attach the boat to the timber jetty.
-  for(const z of [214,226]){
-   const start=new T.Vector3(-106*hotelWidthScale,hotelElevation(3),z),end=new T.Vector3(-95*hotelWidthScale,2,z);
-   const rope=new T.Mesh(new T.TubeGeometry(new T.LineCurve3(start,end),1,.11,4,false),wood);this.root.add(rope);
-  }
+  // Park the touring flying boat parallel to the side pier in world metres.
+  const flyingBoat=new AircraftModel('m5');
+  flyingBoat.root.name='Hotel side pier / moored M5';
+  flyingBoat.root.rotation.y=Math.PI/2;
+  flyingBoat.root.scale.setScalar(1.18/hotelScale);
+  flyingBoat.root.position.set(193*hotelWidthScale,1.05*1.18/hotelScale,-49);
+  this.root.add(flyingBoat.root);this.root.updateMatrixWorld(true);
+  blockers.push(new T.Box3().setFromObject(flyingBoat.root));
+  if(typeof window!=='undefined')void flyingBoat.load();
   architecture=true;
   // One connected villa at the seaward end; every elevation uses the same coordinates.
   // Storeys 27–43–59–75, roof ridge 95; the tower shaft starts at the foundation.
@@ -308,6 +311,17 @@ export class GardenHotel{
    cyl(wood,px,27+h*.075,z,.45,h*.15,.75,7);
    const crown=cypressCrown();
    crown.scale(6.1+h*.033,h*.95,5.6+h*.027).rotateY(x*.37);add(crown,foliage[0],px,27+h*.065,z);
+   // Upright branch sprays interrupt the outline while keeping the pointed leader.
+   const branches=random(7281+x*13+z);
+   for(let j=0;j<23;j++){
+    const level=.06+.77*j/23,angle=j*2.4+branches()*.56;
+    const spread=Math.sin(Math.PI*Math.pow(level,.69))*(7+h*.03);
+    const radius=(1.4+branches()*1.15)*(1-level*.55);
+    const spray=cypressCrown(6);
+    spray.scale(radius,h*(.11+.09*branches()),radius*.83);
+    spray.rotateZ(-.16-branches()*.15).rotateY(-angle);
+    add(spray,foliage[[0,1,4][j%3]],px+Math.cos(angle)*spread*.92,27+h*(.065+.95*level),z+Math.sin(angle)*spread*.83);
+   }
 
   }
   // Side borders, ivy spilling over wall copings and a private garden pavilion.
@@ -393,7 +407,7 @@ export class GardenHotel{
   ).applyMatrix4(this.root.matrixWorld));
   for(let z=-187;z<190;z+=6){let min=125,max=-125;for(let x=-125;x<=125;x++)if(insideHotel(x*hotelWidthScale,z)){min=Math.min(min,x);max=Math.max(max,x);}if(max>min)bounds((min+max)/2*hotelWidthScale,10,z,(max-min)*hotelWidthScale,34,6);}bounds(0,67,104,122*hotelArchitectureWidth,80,92);bounds(12*hotelArchitectureWidth,59,42,98*hotelArchitectureWidth,64,56);bounds(0,85,119,15*hotelArchitectureWidth,118,15);bounds(129*hotelWidthScale,16,156,6*hotelWidthScale,23,78);bounds(46*hotelWidthScale,31,-49,22*hotelWidthScale,8,30);bounds(-128*hotelWidthScale,14.95,198,.6*hotelWidthScale,18,.6);
  }
- setNightness(n:number,dt=0){this.nightBoats.visible=n>.15;this.beacon.update(dt,n);const dusk=T.MathUtils.smoothstep(n,.15,.8);this.windows.emissiveIntensity=dusk*1.25;this.lanterns.emissiveIntensity=dusk*3;this.lightPools.opacity=dusk*.64;}
+ setNightness(n:number,dt=0,hour=12,humidity=.25){const busy=hour>=18&&hour<23;this.nightBoats.visible=busy||n>.15;this.nightBoats.children.forEach((boat,index)=>{boat.visible=busy||index<3;});this.beacon.update(dt,n,humidity);const dusk=T.MathUtils.smoothstep(n,.15,.8);this.windows.emissiveIntensity=dusk*1.25;this.lanterns.emissiveIntensity=dusk*3;this.lightPools.opacity=dusk*.64;}
 }
 /** Warm uneven limestone blocks, filtered with mipmaps to avoid subpixel masonry shimmer. */
 function stoneTexture(){const size=512,pixels=new Uint8Array(size*size*4),rng=random(1903),blocks=Array.from({length:128},()=>rng());for(let y=0;y<size;y++)for(let x=0;x<size;x++){const wy=y+1.1*Math.sin(x*Math.PI/64)+.55*Math.cos(x*Math.PI/16),row=Math.floor(wy/32),xx=(x+(row%2)*32+7*Math.sin(row*1.9)+1.3*Math.sin(y*Math.PI/32)+size)%size,col=Math.floor(xx/64),mortar=xx%64<1.8||(wy+size)%32<1.5;const grain=(rng()-.5)*.045,shade=(blocks[(row*8+col+128)%128]-.5)*.16+grain+.035*Math.sin(x*.025+y*.014),i=(y*size+x)*4;const base=mortar?[.58,.55,.47]:[.83+shade,.78+shade,.66+shade];for(let k=0;k<3;k++)pixels[i+k]=Math.round(T.MathUtils.clamp(base[k],0,1)*255);pixels[i+3]=255;}const t=new T.DataTexture(pixels,size,size,T.RGBAFormat);t.wrapS=t.wrapT=T.RepeatWrapping;t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;t.colorSpace=T.SRGBColorSpace;t.needsUpdate=true;return t;}

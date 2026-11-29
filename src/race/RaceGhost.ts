@@ -12,13 +12,13 @@ export function parseGhost(raw:string|null):GhostRun|undefined{
 export class RaceGhost {
  best?:GhostRun;private frames:GhostFrame[]=[];private saved=false;private visual?:T.Object3D;private material=new T.MeshBasicMaterial({color:0x86e4ed,wireframe:true,transparent:true,opacity:.19,depthWrite:false});enabled=true;
  private aircraft:string;
- constructor(aircraft:string){this.aircraft=aircraft;try{this.best=parseGhost(localStorage.getItem(this.key));}catch{}}
+ constructor(aircraft:string){this.aircraft=aircraft;try{this.best=parseGhost(sessionStorage.getItem(this.key));}catch{}}
  private get key(){return 'adriatic.ghost.'+raceCourseId+'.'+this.aircraft;}
  reset(){this.frames=[];this.saved=false;if(this.visual)this.visual.visible=false;}
  record(t:number,position:T.Vector3,orientation:T.Quaternion,completed:boolean,sectors:readonly number[]){
   if(this.saved||t<0||t>3600)return;const last=this.frames.at(-1);
   if(!last||t-last.t>=.1||completed&&t>last.t)this.frames.push({t,p:position.toArray(),q:orientation.toArray()});
-  if(completed){this.saved=true;const run:GhostRun={version:1,time:t,sectors:[...sectors],frames:this.frames};if((!this.best||t<this.best.time)&&parseGhost(JSON.stringify(run))){try{localStorage.setItem(this.key,JSON.stringify(run));}catch{}this.best=run;}}
+  if(completed){this.saved=true;const run:GhostRun={version:1,time:t,sectors:[...sectors],frames:this.frames};if((!this.best||t<this.best.time)&&parseGhost(JSON.stringify(run))){try{sessionStorage.setItem(this.key,JSON.stringify(run));}catch{}this.best=run;}}
  }
  attach(source:T.Object3D,scene:T.Scene){if(this.visual)return;const copy=source.clone(true);copy.traverse(o=>{if(o instanceof T.Mesh){o.material=this.material;o.castShadow=o.receiveShadow=false;}});copy.visible=false;copy.name='Personal best ghost / non-colliding';scene.add(copy);this.visual=copy;}
  show(t:number,running:boolean){const ghost=this.visual,run=this.best;if(!ghost)return;ghost.visible=!!run&&this.enabled&&running&&t<=run.time;if(!ghost.visible||!run)return;

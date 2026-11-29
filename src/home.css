@@ -44,3 +44,41 @@ body:not(.is-playing) .intro h1{font-size:clamp(40px,4.2vw,63px)}
 @media(max-width:650px){body:not(.is-playing) .intro h1{font-size:40px}}
 /* Island atlas previews have their own navigation instead of the home menu. */
 body.island-preview:not(.is-playing) .intro,body.island-preview .home-aircraft,body.island-preview .intro-footer{display:none}
+
+/* The title screen and launcher share the aerial lithograph. */
+body:not(.is-playing):not(.island-preview) .vignette{
+ background:linear-gradient(90deg,#0a2130 0%,#102c3be8 28%,#14364445 53%,transparent 69%),
+ linear-gradient(0deg,#0b2535c9 0%,transparent 25%),
+ url('/images/adriatic-launcher-poster.jpg') 65% center / cover no-repeat;
+ box-shadow:inset 0 0 0 7px #102839,inset 0 0 0 8px #d4b58188,inset 0 0 0 11px #112d3b;
+}
+body:not(.is-playing) .intro::before{
+ background:none;border-left:3px double #c5a976aa;inset:0 auto 0 -20px;
+}
+body:not(.is-playing) .intro-index{
+ width:max-content;padding:5px 0 8px;border-bottom:3px double #c5a976;
+ color:#e7ca94;font-family:'Gill Sans',sans-serif;letter-spacing:.22em;
+}
+body:not(.is-playing) .intro h1,body:not(.is-playing) .intro h1 em{
+ color:#fff0d0;text-shadow:2px 2px #102839;
+ font-family:'Songti SC','Noto Serif CJK SC',Baskerville,serif;
+}
+body:not(.is-playing) .intro h1 em{color:#edc887}
+.home-subtitle{font-family:'Gill Sans',sans-serif;letter-spacing:.28em}
+.home-menu>a,.home-menu>button{
+ background:#132e3e;border:1px solid #b99c694d;border-radius:0;box-shadow:none;
+ min-height:43px;
+}
+.home-menu>a:hover,.home-menu>button:hover{background:#244453;box-shadow:none}
+.home-menu #start,.home-menu #start:hover{
+ background:#a53528;color:#fff1d1;border:3px double #eac58a;box-shadow:none;
+}
+.home-menu #start:hover{background:#bb4534}
+.home-aircraft{
+ transform:none;border:4px double #92734b;background:linear-gradient(150deg,#fff0d3,#e5cfa5);
+ box-shadow:5px 6px 0 #10283980;padding:18px 20px 12px;
+}
+.home-aircraft::before{content:none}
+.home-aircraft-heading{border-bottom:1px solid #92734b88;padding-bottom:6px}
+.home-cruise b{font-variant-numeric:tabular-nums}
+@media(max-width:720px){body:not(.is-playing) .intro::before{inset-inline-start:-10px}.home-aircraft{display:none}}

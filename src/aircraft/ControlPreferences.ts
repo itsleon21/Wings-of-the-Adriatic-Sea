@@ -4,7 +4,7 @@ export interface PreferenceStorage {getItem(key:string):string|null;setItem(key:
 export class ControlPreferences {
   inverted=false;private storage?:PreferenceStorage;
   constructor(storage?:PreferenceStorage){
-    try{this.storage=storage??globalThis.localStorage;this.inverted=this.storage?.getItem(pitchPreferenceKey)==='true';}catch{/* Private browsing can deny storage. */}
+    try{this.storage=storage??globalThis.sessionStorage;this.inverted=this.storage?.getItem(pitchPreferenceKey)==='true';}catch{/* Private browsing can deny storage. */}
   }
   setInverted(value:boolean){this.inverted=value;try{this.storage?.setItem(pitchPreferenceKey,String(value));}catch{/* Controls still work for this session. */}}
   pitch(up:number,down:number){return (up-down)*(this.inverted?-1:1)||0;}

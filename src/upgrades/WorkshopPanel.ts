@@ -16,7 +16,7 @@ export class WorkshopPanel{
   const actions=this.host.querySelector('.workbench-actions')!,owned=w.owned.includes(p.id),key=p.aircraft+':'+p.slot,installed=w.equipped[key]===p.id;
   const buy=document.createElement('button');buy.textContent=owned?'已拥有':w.credits<p.cost?`还需 ${p.cost-w.credits} 航空币`:`购买 · ${p.cost} 航空币`;buy.disabled=owned||w.credits<p.cost;buy.onclick=()=>{w.buy(p.id);this.render();};
   const equip=document.createElement('button');equip.textContent=installed?'卸下部件':'免费装配';equip.disabled=!owned;equip.onclick=()=>{if(installed){delete w.equipped[key];w.save();}else w.equip(p.id);this.render();};actions.append(buy,equip);
-  for(const [text,query] of [['试飞此方案','trial='+p.id],['试飞基础配置','trial=stock&configuration=stock'],['试飞已装配置','trial=installed&configuration=modified']]){const a=document.createElement('a');a.textContent=text;a.href=`./?aircraft=${plane.id}&launch=1&berth=harbor&time=noon&weather=sunny&${query}`;actions.append(a);}
+  for(const [text,query] of [['试飞此方案','trial='+p.id],['试飞基础配置','trial=stock&configuration=stock'],['试飞已装配置','trial=installed&configuration=modified']]){const a=document.createElement('a');a.textContent=text;a.href=`./?aircraft=${plane.id}&launch=1&berth=harbor&weather=sunny&${query}`;actions.append(a);}
   const equipped=available.filter(p=>w.equipped[p.aircraft+':'+p.slot]===p.id),preview=[...equipped.filter(x=>x.slot!==p.slot),p],tuned=applyParts(plane.tuning,preview),base=plane.tuning;
   const current=applyParts(base,equipped);
   const stats:[string,keyof typeof base,string,boolean][]=[
@@ -34,7 +34,7 @@ export class WorkshopPanel{
   const baseline=readTrial(plane.id,'stock'),candidate=readTrial(plane.id,preview.map(x=>x.id).sort().join('+'));
   const results=document.createElement('section');
   const format=(value:number|undefined,unit:string)=>value===undefined?'待实测':value.toFixed(1)+' '+unit;
-  results.innerHTML='<h3>最近同场试飞记录</h3><p>晴天正午 · 基地栈桥出发。先试飞基础配置，再试飞此方案；测量会保存在本机。相同的油门和操纵方式便于比较。</p><dl>'+
+  results.innerHTML='<h3>最近同场试飞记录</h3><p>晴天上午 08:00 · 基地栈桥出发。先试飞基础配置，再试飞此方案；测量会保存在本机。相同的油门和操纵方式便于比较。</p><dl>'+
    [['起飞距离',baseline?.takeoff?.distance,candidate?.takeoff?.distance,'m'],['起飞时间',baseline?.takeoff?.seconds,candidate?.takeoff?.seconds,'s'],['到100米用时',baseline?.climb,candidate?.climb,'s'],['实测最高空速',baseline?.maximum,candidate?.maximum,'km/h']].map(row=>'<div><dt>'+row[0]+'</dt><dd>'+format(row[1] as number|undefined,String(row[3]))+' → '+format(row[2] as number|undefined,String(row[3]))+'</dd></div>').join('')+'</dl>';
   comparison.append(results);
 

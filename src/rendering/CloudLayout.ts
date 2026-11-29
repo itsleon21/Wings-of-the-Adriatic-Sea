@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {islands,random,harborRunway,covePoint} from '../world/WorldConfig.ts';
+import {islands,hotelIsland,random,harborRunway,covePoint} from '../world/WorldConfig.ts';
 import {createCloudField} from './CloudShapes.ts';
 import type {CloudShape} from './CloudShapes.ts';
 import type {WeatherId} from './WeatherConfig.ts';
@@ -21,7 +21,36 @@ const cloudyShapes:Record<Exclude<CloudLayer,'cove-mist'>,CloudShape[]>={
 export type CloudLayer='cove-mist'|'sea'|'island'|'cruising'|'upper'|'high';
 interface CloudCell{
  x:number;z:number;y:number;width:number;height:number;depth:number;shape:CloudShape;
- variant:number;rotation:number;seed:number;island:boolean;layer:CloudLayer;density?:number;opacity?:number;
+ variant:number;rotation:number;seed:number;island:boolean;layer:CloudLayer;density?:number;opacity?:number;anchored?:boolean;
+}
+/** Keep a single draw of coastal cloud banks for each uninterrupted clock window. */
+export class IslandCloudWatch{
+ private window='';
+ private cells:CloudCell[]=[];
+ private rng:()=>number;
+ constructor(seed:number){this.rng=random(seed+17639);}
+ at(hour:number){
+  const morning=hour>=5&&hour<7,night=hour>=22||hour<3;
+  const window=morning?'morning':night?'night':'';
+  if(window!==this.window){
+   this.window=window;this.cells=[];
+   if(window){
+    const pool=[...islands.filter(d=>d.id!=='cove'),hotelIsland],count=this.rng()<.5?2:3;
+    for(let i=0;i<count;i++){
+     const d=pool.splice(Math.floor(this.rng()*pool.length),1)[0];
+     const width=Math.max(78,Math.min(315,d.rx*.7)),rotation=this.rng()*Math.PI*2;
+     this.cells.push({x:d.x+(this.rng()-.5)*d.rx*.26,z:d.z+(this.rng()-.5)*d.rz*.26,
+      y:Math.max(38,d.height*.56)+this.rng()*17,width,height:25+this.rng()*23,depth:width*(.68+this.rng()*.26),
+      shape:this.rng()<.5?'bank':'broken',variant:i%2,rotation,seed:this.rng()*100000,
+      island:true,layer:'island',anchored:true,density:.86});
+    }
+   }
+  }
+  const age=morning?hour-5:(hour+2)%24,duration=morning?2:5;
+  const fade=T.MathUtils.smoothstep(Math.min(age,duration-age),0,.2);
+  for(const c of this.cells)c.opacity=fade;
+  return this.cells;
+ }
 }
 export function createCloudLayout(seed:number,weather:WeatherId='cloudy'){
  const rng=random(seed),cells:CloudCell[]=[],p=profiles[weather];
@@ -89,7 +118,7 @@ export function createCloudLayout(seed:number,weather:WeatherId='cloudy'){
 export function cloudImmersionAt(point:T.Vector3,cells:ReturnType<typeof createCloudLayout>,drift=new T.Vector3(),scale=1){
  let amount=0;
  for(const c of cells){
-  const anchored=c.layer==='cove-mist',dx=point.x-c.x-(anchored?0:drift.x),dz=point.z-c.z-(anchored?0:drift.z),cs=Math.cos(c.rotation),sn=Math.sin(c.rotation),w=c.width*scale,h=c.height*scale,d=c.depth*scale;
+  const anchored=c.anchored||c.layer==='cove-mist',dx=point.x-c.x-(anchored?0:drift.x),dz=point.z-c.z-(anchored?0:drift.z),cs=Math.cos(c.rotation),sn=Math.sin(c.rotation),w=c.width*scale,h=c.height*scale,d=c.depth*scale;
   const x=(dx*cs+dz*sn)/w,y=(point.y-c.y)/h,z=(-dx*sn+dz*cs)/d;
   if(Math.abs(x)>2.1||y< -1.4||y>2.1||Math.abs(z)>1.6)continue;
   const key=c.shape+':'+c.variant;let field=immersionFields.get(key);if(!field){field=createCloudField(c.shape,57+c.variant*83);immersionFields.set(key,field);}

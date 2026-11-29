@@ -57,3 +57,14 @@ test('retry finds an airborne entry into the same water approach and rejects blo
  assert.ok(goal.position.clone().sub(retry.position).dot(forward)>1000);
  assert.equal(planLandingRetry(goal,()=>false),undefined);
 });
+
+test('bay-mouth piers face a navigable kilometre with wing clearance',async()=>{
+ const {World}=await import('../src/world/World.ts');
+ const world=new World();
+ for(const site of mooringSites.filter(s=>s.id==='harbor'||s.id==='cove')){
+  for(let t=0;t<=1000;t+=10)for(const side of [-8,0,8]){
+   const dx=-Math.sin(site.heading),dz=-Math.cos(site.heading);
+   assert(world.landingClearAt(site.berth.x+t*dx+side*dz,site.berth.z+t*dz-side*dx),site.id+' at '+t);
+  }
+ }
+});

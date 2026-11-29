@@ -29,6 +29,6 @@ export class RaceField{
   const finishers=entries.filter(e=>e.race.state==='COMPLETED').sort((a,b)=>a.race.elapsed-b.race.elapsed);
   if(finishers.length){this.ended=true;this.winner=finishers[0].name;this.finishFlight=finishers[0].flight;this.place=finishers[0].player?1:Math.max(2,this.place);race.state='COMPLETED';}
  }
- render(alpha:number,dt:number){for(const r of this.rivals){r.model.root.position.lerpVectors(r.flight.previousPosition,r.flight.position,alpha);r.model.root.quaternion.slerpQuaternions(r.flight.previousOrientation,r.flight.orientation,alpha);r.model.update(dt,r.flight.throttle,0,r.flight.pitch,0,r.flight.airspeed,r.flight.state==='AIRBORNE',r.flight.state==='CRASHED');}}
+ render(alpha:number,dt:number){for(const r of this.rivals){r.model.root.position.lerpVectors(r.flight.previousPosition,r.flight.position,alpha);r.model.root.quaternion.slerpQuaternions(r.flight.previousOrientation,r.flight.orientation,alpha);const input=r.flight.surfaceInput;r.model.update(dt,r.flight.throttle,input.roll,input.pitch,input.yaw,r.flight.airspeed,r.flight.state==='AIRBORNE',r.flight.state==='CRASHED');}}
  dispose(){this.rivals.forEach(r=>{r.model.root.removeFromParent();r.model.dispose();});}
 }

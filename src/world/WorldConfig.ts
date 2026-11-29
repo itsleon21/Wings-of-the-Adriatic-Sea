@@ -5,7 +5,7 @@ const islandTemplates:IslandDefinition[] = [
  {id:'town',name:'风车小镇',x:400,z:-2600,rx:864*Math.sqrt(.8),rz:585*Math.sqrt(.8),height:126,seed:37,bay:true},
  {id:'lighthouse',name:'灯塔岛',x:3000,z:120,rx:310*Math.sqrt(.6),rz:350*Math.sqrt(.6),height:130,seed:63,bay:false},
  {id:'cove',name:'隐秘海湾',x:-2900,z:-2500,rx:400,rz:300,height:120,seed:81,bay:true},
- {id:'pine',name:'松林岛',x:-250,z:4000,rx:365,rz:319,height:92,seed:107,bay:false},
+ {id:'pine',name:'松林岛',x:-250,z:4000,rx:365*1.06,rz:319*1.06,height:112,seed:107,bay:false},
  {id:'coral',name:'珊瑚群岛',x:3200,z:3800,rx:450,rz:370,height:24,seed:151,bay:false},
 ];
 /** Fixed sea seed gives reproducible, irregular spacing while preserving the harbour runway. */
@@ -143,6 +143,8 @@ export function terrainRadii(d:IslandDefinition){
 export const harborRunway=Object.freeze({x:harbor.x-510,z:harbor.z,dx:0,dz:1,heading:Math.PI,length:950,width:190});
 export function onHarborRunway(distance:number){return{x:harborRunway.x+distance*harborRunway.dx,z:harborRunway.z+distance*harborRunway.dz};}
 export const smooth=(a:number,b:number,x:number)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
+export const pineStreamX=(nz:number)=>.07+.08*Math.sin(6*nz)+.045*Math.sin(11*nz+.7)-.29*(1-smooth(-.48,.12,nz));
+export const pineStreamLevel=(nz:number)=>53*Math.max(0,.92-nz)**1.35-.22;
 export function pineGrove(x:number,z:number){
  const west=Math.exp(-(((x+171)/122)**2+((z+64)/136)**2));
  const north=Math.exp(-(((x-34)/151)**2+((z+169)/80)**2));
@@ -180,8 +182,8 @@ export function harborTerraceHeight(inland:number){
   +24*smooth(235,315,inland)+32*smooth(350,440,inland)+24*smooth(475,575,inland);
 }
 /** Reference island: an enclosed lagoon, southern beach outlet and eastern sea cave. */
-export function covePoint(d:IslandDefinition,x:number,z:number){return{x:d.x+z-d.z,z:d.z-(x-d.x)};}
-export function coveLocal(d:IslandDefinition,x:number,z:number){return{x:d.x-(z-d.z),z:d.z+x-d.x};}
+export function covePoint(d:IslandDefinition,x:number,z:number){return{x:d.x-(z-d.z),z:d.z+(x-d.x)};}
+export function coveLocal(d:IslandDefinition,x:number,z:number){return{x:d.x+(z-d.z),z:d.z-(x-d.x)};}
 export const coveCave=Object.freeze({minX:220,maxX:365,z:-55,halfWidth:52});
 export function coveRoofBottom(z:number,x=290){
  const t=(z-coveCave.z)/coveCave.halfWidth,shaped=t+.10*Math.sin(Math.PI*t),envelope=Math.max(0,1-t*t);
@@ -236,11 +238,14 @@ export function terrainHeight(d:IslandDefinition,x:number,z:number) {
   const cliffs=(5*Math.sin(lx*.049+lz*.028)+3*Math.cos(lz*.061-lx*.014))*smooth(.49,.72,r)*(1-smooth(.79,.98,r));
   h=-24+(24+Math.min(summit+shoulders+cliffs,d.height-12*smooth(.045,.19,r)))*taper;
  }else if(d.id==='pine'){
-  const ridges=70*gaussian(-.33,-.22,.41,.57)+57*gaussian(.38,.04,.35,.49)+29*gaussian(.05,-.62,.52,.29);
+  const ridges=70*gaussian(-.33,-.22,.41,.57)+37*gaussian(.38,.04,.35,.49)+29*gaussian(.05,-.62,.52,.29);
   const valley=15*gaussian(.03,.39,.20,.56);
   const folds=(5*Math.sin(lx*.021+lz*.018)+3.4*Math.cos(lz*.031-lx*.012))*(1-smooth(.72,.99,r));
   const shoreline=1-smooth(.70,1.06,r);
-  h=-23+shoreline*(34+ridges-valley+folds);
+  h=-23+shoreline*(34+ridges-valley+folds+36*gaussian(-.36,-.36,.19,.25));
+  const bank=Math.abs(nx-pineStreamX(nz))*d.rx;
+  const channel=smooth(-.66,-.50,nz)*(1-smooth(.86,.96,nz))*(1-smooth(3,32,bank));
+  h+=channel*((pineStreamLevel(nz)-.85+bank*.19)-h);
  }else{
   const north=1-smooth(-.75,.25,nz),ridge=6*Math.sin(lx*.018)+4*Math.cos(lz*.027+lx*.009);
   const high=(d.id==='town'?216:d.height)*(.48+.38*north)+ridge+28*gaussian(.08,-.63,.28,.23);

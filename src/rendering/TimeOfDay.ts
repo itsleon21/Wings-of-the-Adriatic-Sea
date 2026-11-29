@@ -1,7 +1,7 @@
 export const timePresets={morning:{name:'晨',hour:6.12},noon:{name:'午',hour:12},dusk:{name:'昏',hour:17.88},night:{name:'夜',hour:23}} as const;
 export type TimeId=keyof typeof timePresets;
 export const timeIds=Object.keys(timePresets) as TimeId[];
-export function resolveTime(value:string|null):TimeId{return timeIds.includes(value as TimeId)?value as TimeId:'noon';}
+export function resolveTime(value:string|null):TimeId|undefined{return timeIds.includes(value as TimeId)?value as TimeId:undefined;}
 const wrap=(h:number)=>(h%24+24)%24;
 export function daylightAt(hour:number){
  const h=wrap(hour),elevation=Math.sin((h-6)/24*Math.PI*2),day=Math.max(0,Math.min(1,(elevation+.16)/.48)),nightness=1-Math.max(0,Math.min(1,(elevation+.14)/.20)),warm=(1-nightness)*(1-Math.max(0,elevation));
@@ -19,8 +19,8 @@ export type DaylightValues=ReturnType<typeof daylightAt>;
 export const dayCycleSeconds=24*60;
 /** One full day takes 24 real minutes (60 seconds per game hour). All clocks stop on pause, help or hidden pages. */
 export class TimeOfDay{
- hour=12;automatic=true;private chosen:TimeId='noon';private destination?:number;
- constructor(id:TimeId='noon'){this.hour=timePresets[id].hour;this.chosen=id;}
+ hour=8;automatic=true;private chosen:TimeId='morning';private destination?:number;
+ constructor(id?:TimeId){if(id){this.hour=timePresets[id].hour;this.chosen=id;}}
  select(id:TimeId,instant=false){this.automatic=false;this.chosen=id;this.destination=timePresets[id].hour;if(instant){this.hour=this.destination;this.destination=undefined;}}
  waitUntil(hour:number){
   this.hour=wrap(hour);this.chosen=this.current.phase;this.destination=undefined;

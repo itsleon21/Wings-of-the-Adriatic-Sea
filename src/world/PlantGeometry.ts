@@ -24,10 +24,24 @@ export function foliateCrown(style:number,resolution=10){
  return geometry;
 }
 
+/** One branch pad of a stone pine: scalloped rim, vaulted top and open underside. */
+export function stonePinePad(){
+ const geometry=new T.SphereGeometry(1,16,6),positions=geometry.attributes.position;
+ for(let i=0;i<positions.count;i++){
+  const x=positions.getX(i),y=positions.getY(i),z=positions.getZ(i);
+  const angle=Math.atan2(z,x),rim=Math.hypot(x,z);
+  const scallop=1+rim*(.16*Math.cos(5*angle+.4)+.08*Math.sin(3*angle));
+  const underside=y<0?y*(.34+.16*Math.cos(3*angle)*rim):y;
+  positions.setXYZ(i,x*scallop+.12*y,underside+.12*x,z*scallop);
+ }
+ geometry.computeVertexNormals();
+ return geometry;
+}
+
 /** Rooted at y=0; longitudinal sprays taper into one slightly leaning leader. */
-export function cypressCrown(){
+export function cypressCrown(segments=14){
  const profile=[[0,0],[.43,.035],[.76,.12],[.94,.25],[1,.38],[.90,.50],[.81,.63],[.67,.75],[.48,.85],[.32,.92],[.12,.98],[0,1]];
- const g=new T.LatheGeometry(profile.map(([r,h])=>new T.Vector2(r,h)),14),p=g.attributes.position;
+ const g=new T.LatheGeometry(profile.map(([r,h])=>new T.Vector2(r,h)),segments),p=g.attributes.position;
  for(let i=0;i<p.count;i++){
   const x=p.getX(i),y=p.getY(i),z=p.getZ(i),a=Math.atan2(z,x);
   const fold=1+.17*Math.sin(a*5+y*8)+.09*Math.cos(a*3-y*15);
