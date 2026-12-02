@@ -5,7 +5,7 @@ import {marineWindDirection} from './MarineWind.ts';
 import {allLandforms as islands,terrainHeight,terrainRadii,smooth} from './WorldConfig.ts';
 
 const shoreDomains=islands.map(island=>({island,...terrainRadii(island)}));
-const shoreGLSL=`uniform sampler2D shoreMap;uniform vec4 islands[${islands.length}];
+export const shoreGLSL=`uniform sampler2D shoreMap;uniform vec4 islands[${islands.length}];
  float seaBed(vec2 p){float bed=-20.;for(int i=0;i<${islands.length};i++){
  vec2 uv=(p-islands[i].xy)/(islands[i].zw*2.4)+.5;
  if(uv.x>0.&&uv.x<1.&&uv.y>0.&&uv.y<1.)bed=max(bed,texture2D(shoreMap,vec2((float(i)+clamp(uv.x,.002,.998))/${islands.length.toFixed(1)},clamp(uv.y,.002,.998))).r*40.-20.);
@@ -30,6 +30,7 @@ export class Ocean {
   // The water samples a blurred mip chain, so resolving an MSAA mirror is redundant.
   this.mesh=new Reflector(seaGeometry,{textureWidth:768,textureHeight:768,multisample:0,clipBias:.001,shader:{name:'Adriatic sea',uniforms:T.UniformsUtils.merge([{
    color:{value:new T.Color(0xffffff)},tDiffuse:{value:null},textureMatrix:{value:new T.Matrix4()},
+   townPier:{value:new T.Vector4()},townPierLength:{value:0},
    storm:{value:new T.Vector4(.25,0,3800,16000)},beacon:{value:new T.Vector4()},harborLights:{value:Array.from({length:4},()=>new T.Vector4())},jettyLights:{value:[new T.Vector4(),new T.Vector4()]},beaconDirection:{value:new T.Vector3(0,-.17,-.98)},dayGain:{value:1},sunStrength:{value:1},time:{value:0},noiseMap:{value:this.noiseMap},shoreMap:{value:this.shoreMap},
    islands:{value:shoreDomains.map(({island,rx,rz})=>new T.Vector4(island.x,island.z,rx,rz))},
    sun:{value:new T.Vector3(-.52,.64,.56).normalize()},moon:{value:new T.Vector3(1,0,0)},moonlight:{value:0},sunColor:{value:new T.Color(0xffefd9)},fogColor:{value:new T.Color(0x86aebc)},reflectionEnabled:{value:1},
@@ -52,6 +53,8 @@ export class Ocean {
    #include <logdepthbuf_pars_fragment>
    varying vec3 vWorld;varying vec4 vMirror;
    uniform sampler2D cloudShadowMap;uniform vec2 cloudDrift;uniform float cloudCover;uniform vec4 storm;uniform float sunStrength;uniform float dayGain;uniform float moonlight;uniform vec4 beacon;uniform vec3 beaconDirection;uniform vec4 harborLights[4];uniform vec4 jettyLights[2];uniform float time;uniform sampler2D noiseMap;uniform sampler2D tDiffuse;
+   uniform vec4 townPier;
+   uniform float townPierLength;
    ${shoreGLSL}
    ${oceanWaveGLSL}
    uniform vec3 sun;uniform vec3 moon;uniform vec3 sunColor;uniform vec3 fogColor;uniform float reflectionEnabled;
@@ -74,10 +77,14 @@ export class Ocean {
     vec2 basin=mat2(.84,-.54,.54,.84)*p*.00185;
     vec2 bend=vec2(valueNoise(basin*.72+11.),valueNoise(basin*.93-24.))-.5;
     vec2 currentUV=basin+1.75*bend;
+    float aerialView=smoothstep(230.,1150.,cameraPosition.y-vWorld.y);
     float current=smoothstep(.24,.76,noise(currentUV));
     current=mix(.5,current,.58+.42*dayGain);
     float seabedTexture=noise(p*.028+17.);
     vec3 deep=mix(vec3(.007,.054,.118),vec3(.021,.153,.196),current);
+    vec3 aerialDeep=mix(vec3(.013,.080,.132),vec3(.024,.109,.157),current);
+    deep=mix(deep,aerialDeep,aerialView);
+    deep=mix(deep,vec3(.024,.075,.112),aerialView*storm.y*.33);
     vec3 bottom=mix(vec3(.036,.27,.23),vec3(.12,.46,.35),smoothstep(.20,.8,.42*seabedTexture+.58*current));
     vec3 body=mix(deep,bottom,bottomVisibility*.89);
     vec2 reefUV=(p-islands[${islands.findIndex(d=>d.id==='coral')}].xy)/islands[${islands.findIndex(d=>d.id==='coral')}].zw;
@@ -202,6 +209,19 @@ export class Ocean {
     wash*=smoothstep(.27,.65,seabedTexture);
     float foam=clamp(wash*(1.-.42*sheltered)+breaking*mix(.72,.94,lagoon)*(1.-.75*sheltered),0.,.86);
     vec3 foamLight=mix(vec3(.65,.79,.77),sunColor*.87,lowSun*.34)*(.12+.88*dayGain);
+    // Short broken foam patches collect down-current of the windmill town piles.
+    if(distanceToCamera<260.&&townPierLength>0.){
+     vec2 offset=p-townPier.xy;
+     float along=dot(offset,townPier.zw);
+     float across=abs(dot(offset,vec2(townPier.w,-townPier.z)))-2.6;
+     float lastPile=2.+12.*floor((townPierLength-2.01)/12.);
+     float pile=clamp(2.+12.*floor((along+4.)/12.),2.,lastPile);
+     float localAlong=(along-pile-.45)*.63;
+     float foamRadius=length(vec2(localAlong,across));
+     float rim=smoothstep(.49,.77,foamRadius)*(1.-smoothstep(.97,1.37,foamRadius));
+     float gaps=smoothstep(.42,.66,noise(p*1.03+townPier.zw*time*.31)+.17*wave.x);
+     foam=max(foam,rim*gaps*.62*(1.-smoothstep(105.,260.,distanceToCamera)));
+    }
     color=mix(color,foamLight,foam*.76);
     vec3 toWater=vWorld-beacon.xyz;float beaconDistance=max(1.,length(toWater));vec3 oppositeBeam=vec3(-beaconDirection.x,beaconDirection.y,-beaconDirection.z);float beamAngle=max(dot(toWater/beaconDistance,beaconDirection),dot(toWater/beaconDistance,oppositeBeam));float beamPool=smoothstep(.996,.9988,beamAngle)*(1.-smoothstep(1100.,1400.,beaconDistance));
     color+=vec3(1.,.77,.38)*beacon.w*(beamPool+smoothstep(.975,.998,beamAngle)*.18)*min(.18,85000./(beaconDistance*beaconDistance));
@@ -225,9 +245,11 @@ export class Ocean {
        (direct*.08+reflection*.21)*(72./max(72.,distanceSq));
      }
     }
-    color*=1.-cloudShadow*dayGain*(.32+.13*lowSun);
+    color*=1.-cloudShadow*dayGain*(.32+.13*lowSun)*mix(1.,.62,aerialView);
     color*=1.-storm.y*.12;
-    color=mix(color,fogColor,smoothstep(storm.z*mix(.45,1.,dayGain),storm.w*mix(.55,1.,dayGain),distanceToCamera));
+    float distanceHaze=smoothstep(storm.z*mix(.45,1.,dayGain),storm.w*mix(.55,1.,dayGain),distanceToCamera);
+    float grazingHaze=(1.-smoothstep(.025,.115,view.y))*smoothstep(1800.,6500.,distanceToCamera);
+    color=mix(color,fogColor,max(distanceHaze,grazingHaze*storm.y*aerialView));
     gl_FragColor=vec4(color,1.);
     #include <logdepthbuf_fragment>
     #include <tonemapping_fragment>
@@ -269,12 +291,17 @@ export class Ocean {
    }
   };
  }
+ setTownPier(x:number,z:number,dx:number,dz:number,length:number){
+  this.material.uniforms.townPier.value.set(x,z,dx,dz);
+  this.material.uniforms.townPierLength.value=length;
+ }
  setHarborLights(lights:T.Vector4[],jettyLights:T.Vector4[]){
   this.material.uniforms.harborLights.value=lights;
   this.material.uniforms.jettyLights.value=jettyLights;
  }
  bindCloudShadows(uniforms:Record<string,T.IUniform>){Object.assign(this.material.uniforms,uniforms);}
  excludeFromReflection(object:T.Object3D){this.reflectionExclusions.push(object);}
+ get wakeUniforms(){const {shoreMap,islands,dayGain}=this.material.uniforms;return {...this.waveUniforms,shoreMap,islands,dayGain};}
  get waveUniforms(){return{time:this.material.uniforms.time,storm:this.material.uniforms.storm};}
  surfaceAt(x:number,z:number,time=this.material.uniforms.time.value){
   let bed=-20;

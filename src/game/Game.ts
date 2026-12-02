@@ -23,6 +23,9 @@ import {RaceField} from '../race/RaceField';
 import {RaceControls} from '../race/RaceControls';
 import {RaceGhost} from '../race/RaceGhost';
 import {RaceManager,raceLaunch,raceHeading,raceCourse,raceStops} from '../race/RaceManager.ts';
+import {raceLine} from '../race/RaceCourse.ts';
+import {getRaceAircraft} from '../race/RaceAircraft.ts';
+import {resolveRaceDifficulty} from '../race/RacePilot.ts';
 import {marineWindDirection,marineWindSpeed} from '../world/MarineWind.ts';
 import {RaceVisual,RaceFireworks} from '../race/RaceVisual.ts';
 import {RaceUI} from '../race/RaceUI.ts';
@@ -63,7 +66,9 @@ export class Game{
  private fireworksPreview=new URLSearchParams(location.search).get('fireworks')==='1';
  private storm!:NightStorm;private raceField?:RaceField;private raceControls=new RaceControls();private racing=new URLSearchParams(location.search).get('race')==='1';private race=new RaceManager();private raceVisual=new RaceVisual();private fireworks=new RaceFireworks();private raceUI:RaceUI;
  private clock=new TimeOfDay(resolveTime(new URLSearchParams(location.search).get('time')));private moored?:MooringSite;private spawnedMoored=false;
- private baseAircraft=getAircraft(selectedAircraftId());private installed= configuredParts(this.journal.workshop,this.baseAircraft.id,location.search);private aircraft={...this.baseAircraft,tuning:applyParts(this.baseAircraft.tuning,this.installed)};
+ private raceDifficulty=resolveRaceDifficulty(new URLSearchParams(location.search).get('difficulty'));
+ private baseAircraft=this.racing?getRaceAircraft(selectedAircraftId()):getAircraft(selectedAircraftId());
+ private installed=configuredParts(this.journal.workshop,this.baseAircraft.id,location.search);private aircraft={...this.baseAircraft,tuning:applyParts(this.baseAircraft.tuning,this.installed)};
  private loop:GameLoop;private input:Input;private flight=new FlightController(false,this.aircraft.tuning,!this.racing&&this.graphics.handling==='realistic');private model=new AircraftModel(this.aircraft.id);private chase=new ChaseCamera(this.camera);private world=new World(this.racing?raceStops:[]);private hud:HUD;private disposed=false;private compassForward=new T.Vector3();
  private weather=new WeatherController(resolveWeather(new URLSearchParams(location.search).get('weather')));private weatherEffects:WeatherEffects;
  private condensation=new CondensationController();private trailVelocity?:T.Vector3;private trailLoad=1;private wingtipTrails=new WingtipTrails();private beacon=new NavigationBeacon();private mission=new MissionManager();private route=new RouteVisual();private audio=new AudioManager();private paused=false;private started=false;private elapsed=0;private hudTime=0;
@@ -74,7 +79,7 @@ export class Game{
   if(new URLSearchParams(location.search).has('time'))this.clock.setAutomatic(false);
   this.hud=new HUD(app,{invertPitch:enabled=>this.invertPitch(enabled),time:id=>this.clock.select(id,this.paused||this.hud.helpOpen()||!this.started),automaticTime:enabled=>this.clock.setAutomatic(enabled),camera:()=>this.cycleCamera(),weather:id=>{this.weather.setAutomatic(false);this.weather.select(id,this.paused||this.hud.helpOpen());},automaticWeather:enabled=>this.weather.setAutomatic(enabled),start:()=>this.start(),pause:()=>this.togglePause(),reset:()=>this.reset(),recover:()=>this.recover(),challenge:()=>this.challenge(),sound:()=>this.hud.sound(this.audio.toggle()),quality:id=>{this.autoQuality=(id as string)==='auto';this.resolution.reset();this.quality(this.autoQuality?'balanced':id);},comfort:enabled=>this.chase.setMovement(enabled),volume:value=>this.audio.setVolume(value),musicVolume:value=>this.audio.setMusicVolume(value)},this.aircraft,()=>this.world.touringAircraftOnChart);
   const returnId=new URLSearchParams(location.search).get('returnAircraft');this.raceUI=new RaceUI(app,isAircraftId(returnId)?returnId:this.racing?'redwing':this.aircraft.id);
-  if(this.racing){for(const anchor of app.querySelectorAll<HTMLAnchorElement>('.top-hangar,.pause-hangar'))anchor.href=`./aircraft.html?race=1&aircraft=${this.aircraft.id}&returnAircraft=${this.raceUI.returnAircraft}`;this.clock.setAutomatic(false);this.weather.select('sunny',true);this.weather.setAutomatic(false);for(const id of ['weather','time-of-day','weather-auto','time-auto'])(this.hud.get(id) as HTMLInputElement).disabled=true;}
+  if(this.racing){for(const anchor of app.querySelectorAll<HTMLAnchorElement>('.top-hangar,.pause-hangar'))anchor.href=`./aircraft.html?race=1&aircraft=${this.aircraft.id}&returnAircraft=${this.raceUI.returnAircraft}&difficulty=${this.raceDifficulty}`;this.clock.setAutomatic(false);this.weather.select('sunny',true);this.weather.setAutomatic(false);for(const id of ['weather','time-of-day','weather-auto','time-auto'])(this.hud.get(id) as HTMLInputElement).disabled=true;}
   if(this.racing)this.ghost=new RaceGhost(this.aircraft.id+(new URLSearchParams(location.search).get('configuration')==='modified'?'.modified':''));this.scene.add(this.raceVisual.root,this.fireworks.points);this.raceVisual.root.visible=this.racing;this.route.root.visible=false;
   if(this.fireworksPreview){document.body.classList.add('island-preview');this.previewFireworks();app.insertAdjacentHTML('beforeend','<aside class="island-preview-caption"><small>CELEBRATION / EFFECT PREVIEW</small><h1>完赛烟花 · 效果预览</h1><p>这是烟花效果检查，不记录比赛成绩。</p><a href="?fireworks=1&time=dusk">重新播放 ↗</a><a href="./">返回游戏</a></aside>');}
   if(this.fleetStudy){document.body.classList.add('island-preview');app.insertAdjacentHTML('beforeend',`<aside class="island-preview-caption"><small>ADRIATIC MARINE / VESSEL STUDY</small><h1>${['沿岸客船','渔船','橙帆游艇','金帆游艇'][this.fleetIndex]}</h1><p>木甲板 · 舷窗 · 护栏 · 帆具</p><nav><a href="?fleet=0">沿岸客船</a><a href="?fleet=1">渔船</a><a href="?fleet=2">帆船</a><a href="./">返回游戏</a></nav></aside>`);}
@@ -88,7 +93,7 @@ export class Game{
   }
   for(const target of[this.composer.renderTarget1,this.composer.renderTarget2])target.depthTexture=new T.DepthTexture(1,1,T.UnsignedIntType);
   this.composer.addPass(new RenderPass(this.scene,this.camera));this.composer.addPass(this.glare);const output=new OutputPass();this.composer.addPass(output);this.fxaa=new ShaderPass(adriaticFXAA());this.composer.addPass(this.fxaa);this.renderer.info.autoReset=false;
-  this.storm=new NightStorm(this.scene);this.daylight=new Daylight(this.renderer,this.scene,this.camera);this.world.ocean.bindCloudShadows(this.daylight.seaCloudUniforms);this.daylight.setShadows(new URLSearchParams(location.search).get('shadows')!=='off');if(this.racing)this.raceField=new RaceField(this.scene,this.aircraft.id,this.renderer);this.weatherEffects=new WeatherEffects(this.scene,this.benchmark.active?this.benchmark.cloudSeed:undefined);this.cloudPass=this.weatherEffects.createCloudPass(this.camera);this.cloudPass.bindCloudShadows(this.daylight.seaCloudUniforms);this.composer.insertPass(this.cloudPass,1);
+  this.storm=new NightStorm(this.scene);this.daylight=new Daylight(this.renderer,this.scene,this.camera);this.world.ocean.bindCloudShadows(this.daylight.seaCloudUniforms);this.daylight.setShadows(new URLSearchParams(location.search).get('shadows')!=='off');if(this.racing)this.raceField=new RaceField(this.scene,this.aircraft.id,this.renderer,this.raceDifficulty);this.weatherEffects=new WeatherEffects(this.scene,this.benchmark.active?this.benchmark.cloudSeed:undefined);this.cloudPass=this.weatherEffects.createCloudPass(this.camera);this.cloudPass.bindCloudShadows(this.daylight.seaCloudUniforms);this.composer.insertPass(this.cloudPass,1);
   if(this.antiAliasing==='taa'||this.antiAliasing==='taau'){
    const upsample=this.antiAliasing==='taau';
    this.temporal=new TemporalResolve(this.camera,()=>this.cloudPass.sceneDepth,upsample);
@@ -264,7 +269,7 @@ export class Game{
    this.flight.velocity.z=Math.max(0,this.flight.velocity.z);
    if(justReached)this.hud.toast('已到达北部飞行边界 · 请向南折返');
   }
-  if(this.world.collides(this.flight.previousPosition,this.flight.position)||this.pirateScene.blocks(this.flight.previousPosition,this.flight.position))this.flight.crash('与岛屿或建筑发生碰撞，请返回港口重新出发');
+  if(this.world.collides(this.flight.previousPosition,this.flight.position)||!this.racing&&this.pirateScene.blocks(this.flight.previousPosition,this.flight.position))this.flight.crash('与岛屿或建筑发生碰撞，请返回港口重新出发');
   const exitSpeed=wasFlying?this.flight.airspeed:this.flight.groundSpeed;
   const acceleration=(exitSpeed-entrySpeed)/dt;
   const tuning=this.flight.tuning;
@@ -289,7 +294,30 @@ export class Game{
    if(this.racing)this.race.fail();
    return;
   }
-  if(this.racing){const crossedIndex=this.race.index,wasFinished=this.race.state==='COMPLETED';const changed=this.race.update(dt,this.flight.previousPosition,this.flight.position);this.raceField?.update(dt,this.flight,this.race,(a,b)=>this.world.collides(a,b));if(this.race.state==='RUNNING'||this.race.state==='COMPLETED'&&this.race.index===raceCourse.length-1&&this.raceField?.place===1)this.ghost?.record(this.race.elapsed,this.flight.position,this.flight.orientation,this.race.state==='COMPLETED',this.race.sectors);if(changed){this.raceVisual.pass(crossedIndex);this.audio.cue('checkpoint');}if(!wasFinished&&this.race.state==='COMPLETED'){this.journal.raceFinished(this.raceField?.place??3);this.fireworks.start(this.flight.position,this.flight.velocity,this.raceField?.finishFlight?.position);this.audio.cue('complete');}return;}
+  if(this.racing){
+   const crossedIndex=this.race.index,wasFinished=this.race.state==='COMPLETED';
+   const elapsedBefore=this.race.elapsed;
+   const crossed=this.race.update(dt,this.flight.previousPosition,this.flight.position,this.flight);
+   this.raceField?.update(dt,this.flight,this.race,(a,b)=>this.world.collides(a,b));
+   const finished=crossed&&this.race.state==='COMPLETED';
+   if(this.race.state==='RUNNING'){
+    this.ghost?.record(this.race.elapsed,this.flight.position,this.flight.orientation,false,this.race.sectors);
+   }
+   if(crossed){
+    this.raceVisual.pass(crossedIndex);
+    this.audio.cue('checkpoint');
+   }
+   if(finished&&!wasFinished){
+    const fraction=T.MathUtils.clamp((this.race.elapsed-elapsedBefore)/dt,0,1);
+    const position=this.flight.previousPosition.clone().lerp(this.flight.position,fraction);
+    const orientation=this.flight.previousOrientation.clone().slerp(this.flight.orientation,fraction);
+    this.ghost?.record(this.race.elapsed,position,orientation,true,this.race.sectors);
+    this.journal.raceFinished(this.raceField?.place??1);
+    this.fireworks.start(position,this.flight.velocity);
+    this.audio.cue('complete');
+   }
+   return;
+  }
   if(this.journal.active)this.journal.assessment.sample(dt,this.flight.bank,this.flight.velocity.y,this.flight.airspeed*3.6,this.flight.state==='AIRBORNE');this.updateRescue(dt);const seaMail=this.updateClubActivity(dt);const journalMessages=this.journal.update(dt,this.flight.position,this.flight.state==='AIRBORNE',this.moored?.id,(this.flight.state==='AIRBORNE'?this.flight.airspeed:this.flight.groundSpeed)*3.6,this.flight.bank,this.clock.current.nightness>.40,!this.spawnedMoored||!this.moored,!!seaMail);if(journalMessages.length)this.hud.toast(journalMessages.join(' · '),this.journal.active?.id===airPirateJobId?8500:3000);this.journalUI.updateHint();if(this.journal.pendingSettlement)this.journalUI.showSettlement();
   const crossedIndex=this.mission.index;if(this.mission.update(dt,this.flight.previousPosition,this.flight.position)){this.route.pass(crossedIndex);this.audio.cue(this.mission.state==='COMPLETED'?'complete':'checkpoint');this.hud.toast(this.mission.state==='COMPLETED'?'环岛航线已完成！':`打卡完成 · 下一个：${this.mission.current?.name}`);}
  }
@@ -299,7 +327,20 @@ export class Game{
   this.renderer.info.reset();
   const frozen=this.paused||this.hud.helpOpen()||this.raceUI.blocking||this.journalUI.open||this.photo.active;if(!frozen)this.elapsed+=dt;
   const interpolation=frozen||this.flight.state==='CRASHED'?1:alpha;this.model.root.position.lerpVectors(this.flight.previousPosition,this.flight.position,interpolation);this.model.root.quaternion.slerpQuaternions(this.flight.previousOrientation,this.flight.orientation,interpolation);
-  if(!frozen){const input=this.flight.surfaceInput;this.model.update(dt,this.flight.throttle,input.roll,input.pitch,input.yaw,this.flight.airspeed,this.flight.state==='AIRBORNE',!!this.moored||this.flight.state==='CRASHED');this.world.update(dt,this.flight.position,this.flight.heading,this.flight.groundSpeed,this.started&&this.flight.state!=='AIRBORNE'&&this.flight.state!=='CRASHED',this.started?this.flight.simulationTime:undefined,this.flight.waterImpact,this.aircraft.id,this.flight);}
+  this.clock.update(dt,this.started&&!frozen);
+  const clock=this.clock.current;
+  this.weather.update(dt,this.started&&!frozen,clock.hour,this.mission.state==='RUNNING'||!!this.journal.active&&this.aircraft.id==='m5');
+  const weather=this.weather.current,humidity=1-T.MathUtils.smoothstep(weather.fogFar,2200,14500);
+  this.world.setTimeOfDay(frozen?0:dt,clock.nightness,clock.hour,humidity);
+  this.world.ocean.setWeather(weather.wind+this.storm.state.gust*.5,weather.rain,weather.sun*clock.day+.12*clock.nightness,weather.fogNear,weather.fogFar);
+  this.world.updateWind(frozen?0:dt,marineWindSpeed(weather.wind,this.storm.state.gust));
+  if(!frozen){
+   const input=this.flight.surfaceInput,airborne=this.flight.state==='AIRBORNE',crashed=this.flight.state==='CRASHED';
+   this.model.update(dt,this.flight.throttle,input.roll,input.pitch,input.yaw,this.flight.airspeed,airborne,!!this.moored||crashed);
+   // Render ocean traffic on the same interpolated timeline as the player's plane.
+   const sceneTime=Math.max(0,this.flight.simulationTime-(1-interpolation)*this.loop.step);
+   this.world.update(dt,this.flight.position,this.flight.heading,this.flight.groundSpeed,this.started&&!airborne&&!crashed,this.started?sceneTime:undefined,this.flight.waterImpact,this.aircraft.id,this.flight);
+  }
 
   if(this.benchmark.active){document.body.classList.add('benchmark-running');this.benchmark.pose(this.camera,this.overviewFocus);}
   else if(this.photo.active)this.photo.update(dt,(x,z)=>this.world.heightAt(x,z));
@@ -323,19 +364,23 @@ export class Game{
   const moisture=Math.min(.99,(this.weather.target==='rain'?.96:this.weather.target==='fog'?.99:this.weather.target==='cloudy'?.79:.60)+this.weatherEffects.cloudImmersionAt(this.flight.position)*.35);
   this.wingtipTrails.update(frozen?0:dt,this.model.root,this.camera,this.aircraft.id,this.aircraft.span,this.condensation.update(frozen?0:dt,{id:this.aircraft.id,speed:this.flight.airspeed,liftSpeed:this.aircraft.tuning.liftSpeed,airborne:trailAirborne,performingStunt:this.flight.rolling||!!this.flight.maneuver,loadFactor:this.trailLoad,moisture}));
   const compassForward=this.compassForward.set(0,0,-1).applyQuaternion(this.model.root.quaternion);const compassHeading=Math.hypot(compassForward.x,compassForward.z)>.08?-Math.atan2(compassForward.x,-compassForward.z):this.flight.heading;this.beacon.update(this.started?this.navigationTarget():undefined,this.camera,this.elapsed);this.hud.navigation(compassHeading,this.flight.position.x,this.flight.position.z,this.started?this.navigationTarget():undefined,this.flight.position.y);
-  this.model.setCloseDetail((this.qualityId==='high'||this.qualityId==='ultra')&&this.camera.position.distanceToSquared(this.model.root.position)<70*70);
+  this.model.updateDetail(this.camera.position,this.qualityId==='high'||this.qualityId==='ultra');
   this.model.updateInstruments(frozen?0:dt,this.flight.airspeed,this.flight.altitude,this.chase.view.id==='cockpit');this.raceField?.render(interpolation,frozen?0:dt);this.world.updateView(this.camera.position,this.camera.fov);
-  this.clock.update(dt,this.started&&!frozen);const clock=this.clock.current;this.renderer.toneMappingExposure+=(.98+clock.nightness*.045+clock.warm*.035-this.renderer.toneMappingExposure)*(1-Math.exp(-dt*(clock.day>.5?1.7:.88)));this.fxaa.uniforms.filmTime.value=this.elapsed;this.fxaa.uniforms.stormFlash.value=this.storm.state.flash;this.fxaa.uniforms.adriaticDay.value=clock.day;this.pirateScene.update(this.elapsed,this.journal.pirateBoatVisible,this.journal.pirateWreckVisible,this.world.ocean.heightAt(pirateBoatPosition.x,pirateBoatPosition.z),clock.nightness);this.weather.update(dt,this.started&&!frozen,clock.hour,this.mission.state==='RUNNING'||!!this.journal.active&&this.aircraft.id==='m5');const weather=this.weather.current;
-  const humidity=1-T.MathUtils.smoothstep(weather.fogFar,2200,14500);
-  this.world.setTimeOfDay(frozen?0:dt,clock.nightness,clock.hour,humidity);
+  this.renderer.toneMappingExposure+=(.98+clock.nightness*.045+clock.warm*.035-this.renderer.toneMappingExposure)*(1-Math.exp(-dt*(clock.day>.5?1.7:.88)));this.fxaa.uniforms.filmTime.value=this.elapsed;this.fxaa.uniforms.stormFlash.value=this.storm.state.flash;this.fxaa.uniforms.adriaticDay.value=clock.day;this.pirateScene.update(this.elapsed,this.journal.pirateBoatVisible,this.journal.pirateWreckVisible,this.world.ocean.heightAt(pirateBoatPosition.x,pirateBoatPosition.z),clock.nightness);
   this.daylight.setWeather(weather,clock);this.cloudPass.setAirLight(this.daylight.sunDirection,this.daylight.sunColor,clock.solarElevation,weather.coverage,weather.rain);
   const celestialLight=this.daylight.celestialReflection;
   this.model.setNightness(clock.nightness,celestialLight,weather.rain);
-  this.glare.setAtmosphere(clock.warm,clock.nightness,weather.rain,celestialLight);this.islandSurface.setNightness(clock.nightness);this.islandSurface.setWetness(weather.wetness);this.world.ocean.setWeather(weather.wind+this.storm.state.gust*.5,weather.rain,weather.sun*clock.day+.12*clock.nightness,weather.fogNear,weather.fogFar);this.world.updateWind(frozen?0:dt,marineWindSpeed(weather.wind,this.storm.state.gust));this.weatherEffects.update(frozen?0:dt,this.camera,weather.rain,weather.wind,this.weather.target,weather.fogFar,this.started?this.flight.velocity:undefined,this.chase.view.id==='overhead',this.storm.state.gust,clock.hour);this.daylight.setCloudLayout(this.weatherEffects.cloudLayout);
+  this.world.setAircraftLight(clock.nightness,celestialLight,weather.rain);
+  if(this.raceField)for(const rival of this.raceField.rivals){
+   rival.model.setNightness(clock.nightness,celestialLight,weather.rain);
+   rival.model.updateDetail(this.camera.position,this.qualityId==='high'||this.qualityId==='ultra');
+  }
+  this.glare.setAtmosphere(clock.warm,clock.nightness,weather.rain,celestialLight);this.islandSurface.setNightness(clock.nightness);this.islandSurface.setWetness(weather.wetness);this.weatherEffects.update(frozen?0:dt,this.camera,weather.rain,weather.wind,this.weather.target,weather.fogFar,this.started?this.flight.velocity:undefined,this.chase.view.id==='overhead',this.storm.state.gust,clock.hour);this.daylight.setCloudLayout(this.weatherEffects.cloudLayout);
   // Cloud optical depth is integrated per view ray, preserving height and distance layers.
-  this.weatherEffects.setLighting(this.daylight.sunDirection,this.daylight.sunColor,clock.day,weather.sun/3.6,clock);const lightFocus=this.started?this.flight.position:this.overviewFocus;this.daylight.update(lightFocus,this.camera,this.started&&!frozen,frozen?0:dt);this.world.ocean.setLighting(this.daylight.sunDirection,this.daylight.sunColor,this.daylight.fogColor,lightFocus,clock.day,clock.moonDirection,clock.solarDirection,this.daylight.moonlight);this.route.update(this.mission,this.elapsed);this.route.root.visible=false;this.raceVisual.update(this.race,this.elapsed);this.fireworks.update(frozen?0:dt,this.fireworksPreview?undefined:this.flight.position);if(this.fireworksPreview&&!this.fireworks.points.visible)this.previewFireworks();
+  this.weatherEffects.setLighting(this.daylight.sunDirection,this.daylight.sunColor,clock.day,weather.sun/3.6,clock);const lightFocus=this.started?this.flight.position:this.overviewFocus;this.daylight.update(lightFocus,this.camera,this.started&&!frozen,frozen?0:dt);this.world.ocean.setLighting(this.daylight.sunDirection,this.daylight.sunColor,this.daylight.fogColor,lightFocus,clock.day,clock.moonDirection,clock.solarDirection,this.daylight.moonlight);this.route.update(this.mission,this.elapsed);this.route.root.visible=false;this.raceVisual.update(this.race,this.elapsed,this.camera);this.fireworks.update(frozen?0:dt,this.fireworksPreview?undefined:this.flight.position);if(this.fireworksPreview&&!this.fireworks.points.visible)this.previewFireworks();
   this.audio.backgroundMusic(this.flight.position,frozen||!this.started||this.flight.state==='CRASHED');
   this.audio.hotelMusic(this.flight.position,this.flight.state!=='AIRBORNE'&&this.flight.state!=='CRASHED',frozen||!this.started||this.flight.state==='CRASHED');
+  this.audio.harborHorn(frozen||!this.started||this.flight.state==='CRASHED'?0:dt,this.flight.position,this.flight.heading,()=>this.world.nearbyHarborHorn(this.flight.position));
   this.audio.ambience(frozen||!this.started?0:dt,this.flight.position,!!this.moored);
   this.audio.update(this.flight.throttle,this.flight.airspeed,this.flight.state!=='AIRBORNE',frozen||!this.started||this.flight.state==='CRASHED',weather.rain,weather.wind+this.storm.state.gust*.8,this.aircraft.id,this.installed.some(p=>p.kind==='engine')?1.09:this.installed.some(p=>p.kind==='propeller')?.95:1,!!this.moored,{rpm:this.model.rotor.angularSpeed*60/(Math.PI*2),cockpit:this.chase.view.id==='cockpit',groundSpeed:this.flight.groundSpeed,planing:this.flight.planing});
   if(this.ghost&&this.started&&this.model.assetStatus.includes('GLB')){this.ghost.attach(this.model.root,this.scene);this.ghost.show(this.race.elapsed,this.race.state==='RUNNING');}
@@ -348,7 +393,7 @@ export class Game{
   this.renderScene(dt);this.metrics.frame(performance.now());this.benchmark.sample(performance.now(),this.composer.renderTarget1.width,this.composer.renderTarget1.height);
 
   this.hudTime+=dt;if(this.hudTime>.1){const metrics=this.metrics.snapshot;if(this.autoQuality&&!frozen&&this.started){const next=this.resolution.update(this.hudTime,metrics.mean,metrics.samples);if(next!==undefined){this.setRenderScale(next);this.cloudPass.setResolution(this.cloudScale()*Math.min(1,next/.85));this.resize();this.metrics.reset();}}this.hudTime=0;this.hud.update(this.flight,this.mission,this.paused,this.started,!this.racing&&(!!this.journal.active||this.mission.state==='RUNNING'));this.hud.landing(this.flight,this.world.landingWaterAt(this.flight.position,this.flight.groundTrack,this.flight.groundSpeed),this.started,this.taskLandingActive);this.hud.weather(this.weather.target,this.weather.automatic);this.hud.clock(clock,this.clock.automatic,this.clock.selection);const berth=this.world.moorings.nearest(this.flight.position);this.hud.docking(berth.name,Math.hypot(this.flight.position.x-berth.berth.x,this.flight.position.z-berth.berth.z),this.flight.state!=='AIRBORNE'&&this.flight.state!=='CRASHED',this.flight.groundSpeed,!!this.moored);this.hud.get('viewport').dataset.hour=clock.hour.toFixed(3);this.hud.get('viewport').dataset.timeOfDay=clock.phase;this.hud.get('viewport').dataset.stars=this.daylight.starStrength.toFixed(3);this.hud.get('viewport').dataset.nightLights=JSON.stringify(this.world.lightStatus);this.hud.get('viewport').dataset.weather=this.weather.target;this.hud.get('viewport').dataset.rain=weather.rain.toFixed(3);if(this.overviewIsland&&!this.started)this.hud.get('location').textContent=`${this.overviewIsland.name} · 地形预览`;this.hud.get('viewport').dataset.fps=metrics.fps.toFixed(1);this.hud.get('viewport').dataset.frameMean=metrics.mean.toFixed(2);this.hud.get('viewport').dataset.frameP95=metrics.p95.toFixed(2);this.hud.get('viewport').dataset.frameMax=metrics.max.toFixed(2);this.hud.get('viewport').dataset.frameHitches=String(metrics.hitches);this.hud.get('viewport').dataset.frameSamples=String(metrics.samples);this.hud.get('viewport').dataset.quality=this.qualityId;this.hud.get('viewport').dataset.renderScale=this.renderScale.toFixed(3);this.hud.get('performance-readout').textContent=metrics.samples?`${this.autoQuality?'自动 · '+qualityPresets[this.qualityId].name+' · ':''}${metrics.fps.toFixed(0)} FPS · 平均 ${metrics.mean.toFixed(1)} ms · P95 ${metrics.p95.toFixed(1)} ms`:'正在采样帧时间…';this.hud.get('viewport').dataset.drawCalls=String(this.renderer.info.render.calls);this.hud.get('viewport').dataset.triangles=String(this.renderer.info.render.triangles);this.hud.get('viewport').dataset.model=this.model.assetStatus;this.hud.get('viewport').dataset.aircraft=this.aircraft.id;this.hud.get('viewport').dataset.camera=this.chase.view.id;this.hud.rpm(this.model.rotor.angularSpeed*60/(Math.PI*2));this.hud.get('viewport').dataset.propellerRpm=String(Math.round(this.model.rotor.angularSpeed*60/(Math.PI*2)));this.hud.get('viewport').dataset.bank=this.flight.bank.toFixed(4);this.hud.get('viewport').dataset.maneuver=this.flight.maneuver??'none';this.hud.get('viewport').dataset.environment=this.world.assetStatus;
-   if(this.racing&&this.started){this.raceUI.update(this.race,this.aircraft.id,()=>this.resetRace(),this.ghost,this.raceControls,this.flight,this.raceField,this.fireworks.celebrating,this.journal.lastSettlement);this.hud.setRaceMap(raceCourse,this.race.index,raceLaunch);this.hud.get('reset').innerHTML='重新比赛 <kbd>R</kbd>';this.hud.get('viewport').dataset.race=this.race.state;this.hud.get('viewport').dataset.raceLap=String(this.race.lap);}
+   if(this.racing&&this.started){this.raceUI.update(this.race,this.aircraft.id,()=>this.resetRace(),this.ghost,this.raceControls,this.flight,this.raceField,this.fireworks.celebrating,this.journal.lastSettlement);this.hud.setRaceMap(raceCourse,this.race.index,raceLaunch,raceLine);this.hud.get('reset').innerHTML='重新比赛 <kbd>R</kbd>';this.hud.get('viewport').dataset.race=this.race.state;this.hud.get('viewport').dataset.raceLap=String(this.race.lap);}
   }
  }
  private taskLandingTarget():LandingDestination|undefined{

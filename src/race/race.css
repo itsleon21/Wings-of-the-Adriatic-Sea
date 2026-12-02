@@ -11,3 +11,14 @@
 #race-laps{white-space:pre-line}#race-phase{line-height:1.35}
 
 #race-status[hidden],#race-finish[hidden]{display:none}
+
+#race-status #race-gap{color:#b4e8d4;font-weight:700;font-variant-numeric:tabular-nums}
+#race-status #race-gap[data-behind="true"]{color:#f2cd9a}
+#race-status[data-terminal="true"] .race-options{display:none}
+#race-report summary{font-size:11px;cursor:pointer}
+#race-report table{width:100%;border-collapse:collapse;margin-top:6px;font-size:10px;font-variant-numeric:tabular-nums}
+#race-report :is(td,th){padding:5px 0 5px 4px;border-bottom:1px solid #ded4a826;text-align:right;white-space:nowrap}
+#race-report th:first-child{padding-left:0;text-align:left;font-weight:400;white-space:normal}
+#race-report thead th{font-weight:500;color:#acc8c0}
+#race-finish #race-retry{padding:7px 9px;background:#e6ce9b;border:1px solid #efd9a8;color:#252b28}
+#race-finish #race-retry:hover{background:#fae5b4}

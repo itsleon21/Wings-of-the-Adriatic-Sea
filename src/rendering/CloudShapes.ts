@@ -6,15 +6,25 @@ type Lobe=[number,number,number,number,number,number];
 export function createCloudField(shape:CloudShape,seed:number){
  const rng=random(seed),lobes:Lobe[]=[];
  const add=(x:number,y:number,z:number,rx:number,ry:number,rz:number)=>lobes.push([x+(rng()-.5)*.12,y+(rng()-.5)*.09,z,rx*(.9+rng()*.2),ry*(.9+rng()*.2),rz]);
+ const isConvective=shape==='cumulus'||shape==='humilis'||shape==='tower';
+ const lean=rng()<.5?-1:1;
  if(shape==='cumulus'){
-  add(-.4,-.25,0,.65,.40,.58);add(.35,-.22,0,.65,.42,.62);add(-.4,.2,.05,.48,.55,.47);add(.15,.48,0,.53,.60,.52);add(.63,.05,.05,.43,.41,.45);add(-.05,.05,.4,.51,.48,.42);add(-.70,.40,.13,.27,.32,.28);add(-.23,.82,.04,.29,.32,.29);add(.37,.84,.1,.30,.32,.30);add(.82,.26,.04,.23,.28,.25);
+  add(-.19*lean,-.10,0,.96,.49,.62);
+  add(-.29*lean,.38,-.08,.60,.62,.49);
+  add(.42*lean,.22,.13,.53,.48,.43);
+  add(-.51*lean,.65,.05,.31,.36,.32);
+  add(.89*lean,-.05,-.10,.43,.26,.34);
  }else if(shape==='humilis'){
-  add(-.47,-.17,0,.59,.26,.43);add(.30,-.16,.03,.70,.28,.49);
-  add(-.53,.10,-.06,.43,.40,.34);add(-.20,.35,.04,.40,.45,.39);
-  add(.27,.19,-.06,.49,.32,.38);add(.74,.01,.03,.35,.23,.27);
-  add(.08,-.04,.32,.48,.25,.29);
+  add(-.18*lean,-.12,0,.94,.39,.51);
+  add(-.39*lean,.25,.02,.49,.36,.40);
+  add(.18*lean,.19,-.14,.48,.31,.40);
+  add(.70*lean,-.01,.06,.54,.25,.32);
  }else if(shape==='tower'){
-  add(-.2,-.55,0,.85,.35,.63);add(.2,-.14,0,.57,.62,.55);add(-.1,.45,.02,.57,.65,.49);add(.16,.95,.02,.46,.52,.45);add(-.48,.3,0,.37,.43,.40);
+  add(-.13*lean,-.21,0,.81,.42,.62);
+  add(-.22*lean,.25,0,.55,.59,.51);
+  add(.08*lean,.66,-.04,.55,.61,.49);
+  add(.22*lean,1.02,-.02,.35,.40,.36);
+  add(.61*lean,.09,.12,.36,.32,.34);
  }else if(shape==='streak'){
   for(let i=0;i<7;i++)add(-1.05+i*.34,Math.sin(i*.8)*.20+(rng()-.5)*.16,(rng()-.5)*.25,.32+rng()*.17,.32+rng()*.23,.32+rng()*.16);
  }else if(shape==='broken'){
@@ -27,7 +37,11 @@ export function createCloudField(shape:CloudShape,seed:number){
  const field=(x:number,y:number,z:number)=>{
   let d=10;
   for(const [px,py,pz,rx,ry,rz] of lobes){const v=(Math.hypot((x-px)/rx,(y-py)/ry,(z-pz)/rz)-1)*Math.min(rx,ry,rz),h=Math.max(.14-Math.abs(d-v),0)/.14;d=Math.min(d,v)-h*h*.035;}
-  return d+Math.sin(x*7+seed)*Math.sin(y*8+z*3)*Math.sin(z*7-x*2)*.012;
+  const warp=Math.sin(x*4.1+seed+z*2)*Math.sin(y*4.7-z*4)*.038;
+  const edge=Math.sin(x*11+seed)*Math.sin(y*13+z*4)*Math.sin(z*12-x*4)*.012;
+  // Weak lift and undulation along the condensation level keep the base readable.
+  const base=-.41+.055*Math.sin(x*2.7+seed)*Math.cos(z*3.1)+.085*(x*x+z*z);
+  return isConvective?Math.max(d+warp+edge,base-y):d+edge;
  };
  return field;
 }

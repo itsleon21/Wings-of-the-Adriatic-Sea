@@ -40,7 +40,8 @@ export class FlightController {
   private deliveredPower=0;
   readonly surfaceInput={pitch:0,roll:0,yaw:0};
   constructor(airborne = false, tuning: Readonly<FlightTuning> = FlightConfig, realistic=false) { this.realistic=realistic;this.tuning=tuning;this.reset(airborne); }
-  private sampleWater(){return hullWaterContact(this.waterField??flatWater,this.position.x,this.position.z,this.heading,this.simulationTime,this.tuning.floatHalfSpan);}
+  private get restingHeight(){return this.tuning.restingOffset??this.tuning.hullOffset;}
+ private sampleWater(){return hullWaterContact(this.waterField??flatWater,this.position.x,this.position.z,this.heading,this.simulationTime,this.tuning.floatHalfSpan);}
   get landingContact(){
     const water=this.sampleWater(),keels=keelHeights(water,this.levelBank,this.tuning.floatHalfSpan,hasTwinFloats(this.tuning.id));
     const sample=keels.first===-1?water.left:keels.first===1?water.right:water.center;
@@ -52,7 +53,7 @@ export class FlightController {
   get altitude() { return Math.max(0, this.position.y - this.tuning.hullOffset); }
   get levelBank() { return Math.atan2(Math.sin(this.bank),Math.cos(this.bank)); }
   reset(airborne = false) {
-    this.clearManeuver();this.state = 'RESETTING';this.simulationTime=0;this.waterImpact=0;this.waterPitch=this.waterBank=0; this.position.set(Spawn.x, airborne ? 130 : this.tuning.hullOffset, Spawn.z);
+    this.clearManeuver();this.state = 'RESETTING';this.simulationTime=0;this.waterImpact=0;this.waterPitch=this.waterBank=0; this.position.set(Spawn.x, airborne ? 130 : this.restingHeight, Spawn.z);
     const initial=airborne?this.tuning.initialSpeed:0;
     this.velocity.set(-Math.sin(Spawn.heading)*initial,0,-Math.cos(Spawn.heading)*initial); this.throttle = airborne ? 0.6 : 0;
     this.resetControls(this.throttle);
@@ -75,7 +76,7 @@ export class FlightController {
     this.deliveredPower=power;
     this.surfaceInput.pitch=this.surfaceInput.roll=this.surfaceInput.yaw=0;
   }
-  moorAt(x:number,z:number,heading:number){this.resetControls(0);this.clearManeuver();this.waterImpact=this.planing=this.floatLoadLeft=this.floatLoadRight=0;this.lastTouchdown=undefined;this.position.set(x,this.tuning.hullOffset,z);this.heading=heading;this.bank=this.pitch=this.waterPitch=this.waterBank=0;this.velocity.set(0,0,0);this.throttle=0;this.rolling=false;this.state='ON_WATER';this.position.y+=this.sampleWater().height;this.setOrientation();this.previousPosition.copy(this.position);this.previousOrientation.copy(this.orientation);}
+  moorAt(x:number,z:number,heading:number){this.resetControls(0);this.clearManeuver();this.waterImpact=this.planing=this.floatLoadLeft=this.floatLoadRight=0;this.lastTouchdown=undefined;this.position.set(x,this.restingHeight,z);this.heading=heading;this.bank=this.pitch=this.waterPitch=this.waterBank=0;this.velocity.set(0,0,0);this.throttle=0;this.rolling=false;this.state='ON_WATER';this.position.y+=this.sampleWater().height;this.setOrientation();this.previousPosition.copy(this.position);this.previousOrientation.copy(this.orientation);}
   crash(reason: string) { if (this.state === 'CRASHED') return; this.clearManeuver();this.state = 'CRASHED'; this.resetControls(0);this.crashReason = reason; this.velocity.set(0, 0, 0); this.throttle = 0; this.rolling = false; }
   private updateManeuver(dt:number,waterHeight:number){
     const C=this.tuning,id=this.maneuver!,total=id==='loop'?Math.PI*2:Math.PI;
@@ -102,8 +103,9 @@ export class FlightController {
     const C=this.tuning;
     dt = Math.min(dt, 1 / 30);this.simulationTime+=dt;this.waterImpact*=Math.exp(-dt*3); this.previousPosition.copy(this.position); this.previousOrientation.copy(this.orientation);
     this.throttle = Math.max(0, Math.min(1, this.throttle + input.throttle * C.throttleRate * dt));
-    const spoolRate=this.throttle>this.deliveredPower?1.8:2.4;
-    this.deliveredPower=this.realistic
+    const race=C.raceHandling,spool= race?.throttleResponse??1.8;
+    const spoolRate=this.throttle>this.deliveredPower?spool:spool*4/3;
+    this.deliveredPower=this.realistic||race
       ? this.deliveredPower+(this.throttle-this.deliveredPower)*(1-Math.exp(-spoolRate*dt))
       : this.throttle;
     const servo=this.realistic?1-Math.exp(-dt*C.attitudeResponse*4):1;
@@ -121,7 +123,8 @@ export class FlightController {
     if(this.rolling) this.bank-=controls.roll*C.rollRate*authority*dt;
     else {
       const upright=Math.round(this.bank/(Math.PI*2))*Math.PI*2;
-      this.bank += (upright+(onWater?0:-controls.roll*C.maxBank*authority)-this.bank)*response;
+      const rollResponse=race?-Math.expm1(-race.rollResponse*dt):response;
+      this.bank += (upright+(onWater?0:-controls.roll*C.maxBank*authority)-this.bank)*rollResponse;
     }
     let bankTurn=Math.sin(this.bank)*C.turnRate*authority;
     let rudderAuthority=onWater?1:authority;
@@ -133,6 +136,8 @@ export class FlightController {
       rudderAuthority=onWater
         ? Math.min(1,this.groundSpeed/(C.takeoffSpeed*.42)+this.deliveredPower*.22)
         : liftAuthority*.72;
+    }else if(race&&!onWater){
+      bankTurn*=Math.min(1.22,C.cruiseSpeed/Math.max(speed,C.liftSpeed));
     }
     this.heading+=(bankTurn-controls.yaw*C.yawRate*rudderAuthority)*dt;
     const groundSpeed=this.groundSpeed,twin=hasTwinFloats(C.id);
@@ -156,7 +161,8 @@ export class FlightController {
         this.floatLoadLeft=Math.max(0,Math.min(1,(keels.left-keel+.16)/.27));
         this.floatLoadRight=Math.max(0,Math.min(1,(keels.right-keel+.16)/.27));
         const floatHeight=(water.left.height+water.right.height)*.5;
-        const target=(twin?floatHeight:water.height)+C.hullOffset+.16*this.planing,error=target-this.position.y;
+        const rise=C.restingOffset===undefined?.16:(C.hullOffset-this.restingHeight)*.68;
+        const target=(twin?floatHeight:water.height)+this.restingHeight+rise*this.planing,error=target-this.position.y;
         const verticalAcceleration=(C.id==='m5'?15:22)*error-(C.id==='m5'?7:8)*(this.velocity.y-water.velocity);
         this.velocity.y=Math.max(-4,Math.min(4,this.velocity.y+verticalAcceleration*dt));
         this.waterImpact=Math.max(this.waterImpact,Math.min(1,Math.abs(verticalAcceleration)*nextSpeed/320));
@@ -166,12 +172,12 @@ export class FlightController {
         const extraDrag=Math.min(.025,(chop*.002+Math.abs(differential)*.06)*dt);
         this.velocity.x*=1-extraDrag;this.velocity.z*=1-extraDrag;
       }
-      this.position.addScaledVector(this.velocity,dt);if(!this.waterField)this.position.y=C.hullOffset;
+      this.position.addScaledVector(this.velocity,dt);if(!this.waterField)this.position.y=this.restingHeight+(C.hullOffset-this.restingHeight)*this.planing;
       if (this.state === 'LANDING' && nextSpeed < 7) { this.state = 'ON_WATER'; this.landingCount++; }
       else if (this.state !== 'LANDING') this.state = nextSpeed > 1.5 ? 'TAKEOFF_RUN' : 'ON_WATER';
       const intoAir=(this.velocity.x-this.windX)*-Math.sin(this.heading)+(this.velocity.z-this.windZ)*-Math.cos(this.heading);
       if (intoAir >= C.takeoffSpeed && nextSpeed>=C.takeoffSpeed*.68 && input.pitch > 0.1 && this.throttle > 0.5) {
-        this.state = 'AIRBORNE'; this.velocity.y = 2.2+water.velocity; this.position.y += 0.15; this.pitch = 0.18; this.setOrientation();
+        this.state = 'AIRBORNE'; this.velocity.y = 2.2+water.velocity; this.position.y = Math.max(this.position.y,water.height+C.hullOffset)+.15; this.pitch = 0.18; this.setOrientation();
         this.lastTouchdown=undefined;
       }
       return;
@@ -189,7 +195,7 @@ export class FlightController {
     const nextSpeed=Math.max(Math.abs(vertical),Math.min(C.maxSpeed,speed+(energy.acceleration-slipDrag)*dt));
     const nextVertical=Math.max(-nextSpeed*.85,Math.min(nextSpeed*.85,vertical));
     const horizontalSpeed=Math.sqrt(Math.max(0,nextSpeed*nextSpeed-nextVertical*nextVertical));
-    const steering=1-Math.exp(-1.4*authority*dt);
+    const steering=1-Math.exp(-(race?.trackResponse??1.4)*authority*dt);
     this.acceleration.set(airX,0,airZ);if(this.acceleration.lengthSq()<.0001)this.acceleration.set(-Math.sin(this.heading),0,-Math.cos(this.heading));this.acceleration.normalize();
     this.acceleration.lerp(this.forward.set(-Math.sin(this.heading),0,-Math.cos(this.heading)),steering).normalize();
     this.velocity.set(this.acceleration.x*horizontalSpeed+this.windX,nextVertical,this.acceleration.z*horizontalSpeed+this.windZ);

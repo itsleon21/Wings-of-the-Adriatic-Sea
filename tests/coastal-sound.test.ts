@@ -1,3 +1,32 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {coastalSound} from '../src/audio/CoastalSound.ts';import {mooringSites} from '../src/world/Moorings.ts';
 test('every island berth has audible wash and birds, including bay interiors and hotel',()=>{for(const site of mooringSites){const p={x:site.berth.x,y:1,z:site.berth.z},sound=coastalSound(p,true);assert.equal(sound.surf,.21,site.id);assert(sound.bird>=.8,site.id);assert(coastalSound(p,false).surf>=.14,site.id);}});
 test('offshore and altitude attenuate ambience and weights remain finite',()=>{const far=coastalSound({x:5500,z:-5500,y:900});assert(far.surf<.01);for(const s of mooringSites){const low=coastalSound({x:s.berth.x,y:1,z:s.berth.z}),high=coastalSound({x:s.berth.x,y:1000,z:s.berth.z});assert(high.surf<low.surf);assert(high.bird<low.bird);}});
+
+test('harbor horn plays the full recording once and follows the vessel during the call',async()=>{
+ const {AudioManager}=await import('../src/audio/AudioManager.ts');
+ const {Vector3}=await import('three');
+ const param=()=>({value:0,setTargetAtTime(value:number){this.value=value;}});
+ const node=()=>({connect<T>(target:T){return target;},disconnect(){}});
+ const gain={...node(),gain:param()},filter={...node(),frequency:param(),Q:param()},pan={...node(),pan:param()};
+ const buffer={duration:6.037};
+ let starts=0,queries=0;
+ const recording={...node(),buffer:undefined,playbackRate:param(),onended:()=>{},start(){starts++;}};
+ const audio=new AudioManager();
+ Object.assign(audio,{context:{state:'running',currentTime:0,createBufferSource:()=>recording,createGain:()=>gain,createBiquadFilter:()=>filter,createStereoPanner:()=>pan},master:node(),hornBuffer:buffer});
+ const position=new Vector3(120,0,0);
+ const source=()=>{queries++;return {position,ferry:true};};
+ const listener=new Vector3();
+ audio.harborHorn(1.5,listener,0,source);
+ assert.equal(starts,1);
+ assert.equal(recording.buffer,buffer);
+ assert.ok(buffer.duration/recording.playbackRate.value>6);
+ const nearGain=gain.gain.value;
+ assert.ok(nearGain>0&&pan.pan.value>0);
+ position.set(-400,0,0);
+ audio.harborHorn(.1,listener,0,source);
+ assert.ok(gain.gain.value<nearGain&&pan.pan.value<0);
+ recording.onended();
+ audio.harborHorn(1,listener,0,source);
+ assert.equal(queries,1);
+ assert.equal(starts,1);
+});

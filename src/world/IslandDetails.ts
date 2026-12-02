@@ -3,6 +3,8 @@ import { islands, terrainHeight, random,bayProfile,harborPoint,harborLocal,townP
 import type { IslandDefinition } from './WorldConfig.ts';
 import {appendSurfacePolygon} from './TerrainSurface.ts';
 import {harborGroundCover} from './HarborRelief.ts';
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+import {quayStoneMaterial,quayStoneBlock,quayPromenade} from './QuayStone.ts';
 import {foliateCrown} from './PlantGeometry.ts';
 
 export interface ShorePoint { x:number; z:number; y:number; nx:number; nz:number }
@@ -52,11 +54,13 @@ interface Instance { p:T.Vector3; s:T.Vector3; r:T.Euler; color?:T.Color }
 /** A few instanced batches contain the detail that would otherwise become thousands of draw calls. */
 class DetailBuilder {
  readonly blocks:Instance[]=[];readonly wood:Instance[]=[];readonly posts:Instance[]=[];readonly shrubs:Instance[]=[];readonly canopies:Instance[]=[];readonly treeWood:Instance[]=[];
+ readonly quayStone:T.BufferGeometry[]=[];
  readonly triangles:number[]=[];readonly colors:number[]=[];
  root:T.Group;blockers:T.Box3[];
  constructor(root:T.Group,blockers:T.Box3[]){this.root=root;this.blockers=blockers;}
- block(x:number,y:number,z:number,w:number,h:number,depth:number,angle=0,color=0xc1b397,collision=false){
-  this.blocks.push({p:new T.Vector3(x,y,z),s:new T.Vector3(w,h,depth),r:new T.Euler(0,angle,0),color:new T.Color(color)});
+ block(x:number,y:number,z:number,w:number,h:number,depth:number,angle=0,color=0xc1b397,collision=false,dressed=false){
+  if(dressed)this.quayStone.push(quayStoneBlock(w,h,depth,y,angle,x,z));
+  else this.blocks.push({p:new T.Vector3(x,y,z),s:new T.Vector3(w,h,depth),r:new T.Euler(0,angle,0),color:new T.Color(color)});
   if(collision){const ex=(Math.abs(Math.cos(angle))*w+Math.abs(Math.sin(angle))*depth)/2,ez=(Math.abs(Math.sin(angle))*w+Math.abs(Math.cos(angle))*depth)/2;this.blockers.push(new T.Box3(new T.Vector3(x-ex,y-h/2,z-ez),new T.Vector3(x+ex,y+h/2,z+ez)));}
  }
  beam(x:number,y:number,z:number,w:number,h:number,depth:number,angle=0){this.wood.push({p:new T.Vector3(x,y,z),s:new T.Vector3(w,h,depth),r:new T.Euler(0,angle,0)});}
@@ -79,6 +83,13 @@ class DetailBuilder {
    mesh.castShadow=shadow;mesh.receiveShadow=true;mesh.computeBoundingSphere();this.root.add(mesh);
   };
   batch('Limestone quay blocks and retaining walls',new T.BoxGeometry(1,1,1),new T.MeshStandardMaterial({color:0xffffff,roughness:.93}),this.blocks,true);
+  if(this.quayStone.length){
+   const masonry=new T.Mesh(mergeGeometries(this.quayStone)!,quayStoneMaterial());
+   this.quayStone.forEach(geometry=>geometry.dispose());
+   masonry.name='Windmill Town / dressed limestone quay and tide marks';
+   masonry.castShadow=masonry.receiveShadow=true;
+   this.root.add(masonry);
+  }
   batch('Harbor timber decking and promenade furniture',new T.BoxGeometry(1,1,1),new T.MeshStandardMaterial({color:0x76634a,roughness:.92}),this.wood,true);
   batch('Cast iron mooring bollards',new T.CylinderGeometry(1,1,1,7),new T.MeshStandardMaterial({color:0x394b4c,roughness:.58,metalness:.35}),this.posts,true);
   batch('Mediterranean scrub',foliateCrown(2,6),new T.MeshStandardMaterial({color:0x657846,roughness:1}),this.shrubs);
@@ -91,17 +102,37 @@ class DetailBuilder {
 
 function harborDetails(d:IslandDefinition,b:DetailBuilder) {
  const rng=random(d.seed+314),count=72,slipAngle=-1.89;
- for(let i=0;i<=count;i++){
+ if(d.id==='town'){
+  const piers=[-2.60,-2.12,-1.45,-.63];
+  const sections=Array.from({length:137},(_,i)=>{
+   const a=-3.02+i/136*2.90;
+   const gap=Math.min(...piers.map(pier=>Math.abs(a-pier)));
+   const ramp=T.MathUtils.smoothstep(gap,.012,.085);
+   const end=T.MathUtils.smoothstep(i,0,6)*(1-T.MathUtils.smoothstep(i,130,136));
+   const shore=waterfrontPoint(d,a,3);
+   const face=T.MathUtils.lerp(-1.0,17,Math.min(ramp,end));
+   const height=Math.min(6.2,Math.max(3.26,shore.y+.19))*ramp+3.26*(1-ramp);
+   return {
+    inland:new T.Vector3(shore.x+shore.nx*3.4,height-.18,shore.z+shore.nz*3.4),
+    edge:new T.Vector3(shore.x-shore.nx*face,height,shore.z-shore.nz*face),
+   };
+  });
+  b.quayStone.push(quayPromenade(sections));
+  for(let i=1;i<sections.length;i++){
+   const a=sections[i-1],next=sections[i];
+   const bounds=new T.Box3().setFromPoints([a.edge,a.inland,next.edge,next.inland]).expandByScalar(.12);
+   bounds.min.y=-2;b.blockers.push(bounds);
+   if(i%8===4&&a.edge.y>3.8)b.post(a.edge.x*.88+a.inland.x*.12,a.edge.y+.32,a.edge.z*.88+a.inland.z*.12,.28,.64);
+  }
+ }else for(let i=0;i<=count;i+=2){
   const a=-Math.PI+.10+i/count*(Math.PI-.20),p=waterfrontPoint(d,a,3);
   if(p.y<0||p.y>35||inTakeoffChannel(d,p.x,p.z,20))continue;
-  if(i%2===0){
-   const next=waterfrontPoint(d,a+.042,3),length=Math.hypot(next.x-p.x,next.z-p.z)+.4,angle=Math.atan2(next.x-p.x,next.z-p.z);
-   if(d.id==='harbor'&&Math.abs(a+.021-slipAngle)<.071)continue;
-   const wallTop=Math.min(12,Math.max(4.4,p.y+.55));
-   b.block((p.x+next.x)/2,wallTop/2-1,(p.z+next.z)/2,5.5,wallTop+2,length,angle,0xbcb198,true);
-   b.block((p.x+next.x)/2,wallTop+.05,(p.z+next.z)/2,6.2,.42,length+.4,angle,0xd0c4aa);
-   if(i%6===0)b.post(p.x-p.nx*3,wallTop+.8,p.z-p.nz*3,.45,1.5);
-  }
+  const next=waterfrontPoint(d,a+.042,3),length=Math.hypot(next.x-p.x,next.z-p.z)+.4,angle=Math.atan2(next.x-p.x,next.z-p.z);
+  if(Math.abs(a+.021-slipAngle)<.071)continue;
+  const wallTop=Math.min(12,Math.max(4.4,p.y+.55)),x=(p.x+next.x)/2,z=(p.z+next.z)/2;
+  b.block(x,wallTop/2-1,z,5.5,wallTop+2,length,angle,0xbcb198,true);
+  b.block(x,wallTop+.05,z,6.2,.42,length+.4,angle,0xd0c4aa);
+  if(i%6===0)b.post(p.x-p.nx*3,wallTop+.8,p.z-p.nz*3,.45,1.5);
  }
 
  if(d.id==='harbor'){
@@ -144,12 +175,12 @@ function harborDetails(d:IslandDefinition,b:DetailBuilder) {
    for(let j=0;j<segments;j++){
     const t=(j+.5)/segments,x=T.MathUtils.lerp(a.x,end.x,t),z=T.MathUtils.lerp(a.y,end.y,t);if(inTakeoffChannel(d,x,z,18))continue;
     const top=arm.deckY;
-    b.block(x,(top-4)/2,z,10,top+4,length/segments+.2,angle,j%3===0?0xb6ad96:0xaaa28d,true);
+    b.block(x,(top-4)/2,z,10,top+4,length/segments+.2,angle,j%3===0?0xb6ad96:0xaaa28d,true,d.id==='town');
     b.block(x,top-.275,z,10.4,.55,length/segments+.1,angle,0xd0c5ac);
     if(j%2===0)for(const side of[-1,1])b.block(x+Math.cos(angle)*side*4.5,top+.6,z-Math.sin(angle)*side*4.5,.55,1.2,length/segments+.4,angle,0xc3b89e);
    }
   }
-  b.block(arm.tip.x,(arm.deckY-4)/2,arm.tip.z,11,arm.deckY+4,11,0,0xb6ad96,true);
+  b.block(arm.tip.x,(arm.deckY-4)/2,arm.tip.z,11,arm.deckY+4,11,0,0xb6ad96,true,d.id==='town');
   b.block(arm.tip.x,arm.deckY-.275,arm.tip.z,11.4,.55,11.4,0,0xd0c5ac);
 
  }

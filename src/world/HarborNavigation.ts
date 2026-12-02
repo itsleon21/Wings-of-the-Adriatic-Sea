@@ -26,15 +26,16 @@ const bayWalls=bayIslands.flatMap(d=>breakwaterLayout(d).flatMap(arm=>arm.points
 const boatPiers=bayIslands.flatMap(d=>quayFingers(d).map(p=>({start:p,end:{x:p.x-p.nx*58,z:p.z-p.nz*58}})));
 const piers=[...bayWalls,...boatPiers,...mooringSites.map(s=>({start:{x:s.shoreX,z:s.shoreZ},end:s}))];
 const berthPoint=(cell:number)=>new T.Vector3(berthOrigin+cell%berthSize*berthStep,0,berthOrigin+Math.floor(cell/berthSize)*berthStep);
-function safeShipWater(x:number,z:number){
+export function safeShipWater(x:number,z:number,clearance=27){
  if(Math.abs(x)>5860||z< -5920||z>5860)return false;
  for(const {start,end} of piers){
   if(Math.abs(x-start.x)>280||Math.abs(z-start.z)>280)continue;
   const dx=end.x-start.x,dz=end.z-start.z;
   const along=T.MathUtils.clamp(((x-start.x)*dx+(z-start.z)*dz)/(dx*dx+dz*dz),0,1);
-  if(Math.hypot(x-start.x-along*dx,z-start.z-along*dz)<27)return false;
+  if(Math.hypot(x-start.x-along*dx,z-start.z-along*dz)<clearance)return false;
  }
- return [-23,23].every(dx=>[-23,23].every(dz=>allLandforms.every(land=>terrainHeight(land,x+dx,z+dz)<-2.5)));
+ const margin=clearance*23/27;
+ return [-margin,margin].every(dx=>[-margin,margin].every(dz=>allLandforms.every(land=>terrainHeight(land,x+dx,z+dz)<-2.5)));
 }
 function shipGrid(){
  if(berthGrid)return berthGrid;

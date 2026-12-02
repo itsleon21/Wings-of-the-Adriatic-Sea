@@ -109,8 +109,17 @@ export function buildSettlementLayout(d:IslandDefinition):SettlementLayout {
  let index=0;
  for(const [center,spread] of waterfrontClusters){
   for(let i=0;i<(town?100:64);i++){
-   const a=center+(rng()-.5)*spread*2,p=waterfrontPoint(d,a,24+rng()*8),kind:HouseKind=town?houseKinds[[2,1,0,6,5,1,7,0][index%8]]:(a< -2.1?(index%4===0?'HouseBoatyard':index%3===0?'HouseWorkshop':'HouseFisher'):(index%4===0?'HouseArcade':index%3===0?'HouseTownhouse':'HouseTerrace'));
-   add(kind,'waterfront',p.x,p.z,Math.atan2(-p.nx,-p.nz)+(rng()-.5)*.16);index++;
+   const a=center+(rng()-.5)*spread*2,p=waterfrontPoint(d,a,24+rng()*8);
+   const kind:HouseKind=town?houseKinds[[2,5,0,6,5,1,7,0,2,3][index%10]]:(a< -2.1?(index%4===0?'HouseBoatyard':index%3===0?'HouseWorkshop':'HouseFisher'):(index%4===0?'HouseArcade':index%3===0?'HouseTownhouse':'HouseTerrace'));
+   let angle=Math.atan2(-p.nx,-p.nz);
+   if(town){
+    const before=waterfrontPoint(d,a-.035,25),after=waterfrontPoint(d,a+.035,25);
+    // In the curve of the harbour the radial bearing points shopfronts away
+    // from the quay. Align the facades with the local shoreline tangent.
+    const dx=after.x-before.x,dz=after.z-before.z;
+    angle=Math.atan2(-dz,dx);
+   }
+   add(kind,'waterfront',p.x,p.z,angle+(rng()-.5)*.16);index++;
   }
  }
  // A few second-line pockets read as back lanes, not another continuous ring.

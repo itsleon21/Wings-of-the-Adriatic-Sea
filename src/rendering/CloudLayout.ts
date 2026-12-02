@@ -12,11 +12,11 @@ const profiles:Record<WeatherId,{count:number;width:number}>={
 const rainShapes:CloudShape[]=['bank','anvil','tower','bank','broken'];
 const fairShapes:CloudShape[]=['cumulus','cumulus','tower','broken','anvil'];
 const cloudyShapes:Record<Exclude<CloudLayer,'cove-mist'>,CloudShape[]>={
- sea:['streak','broken'],
- island:['humilis','cumulus','broken'],
+ sea:['humilis','streak'],
+ island:['tower','cumulus','humilis'],
  cruising:['cumulus','humilis','cumulus','tower','humilis','broken'],
  upper:['humilis','cumulus','bank','tower'],
- high:['streak','bank'],
+ high:['streak','broken'],
 };
 export type CloudLayer='cove-mist'|'sea'|'island'|'cruising'|'upper'|'high';
 interface CloudCell{
@@ -59,13 +59,13 @@ export function createCloudLayout(seed:number,weather:WeatherId='cloudy'){
   const high=layer==='high';
   const choices:CloudShape[]=weather==='cloudy'?cloudyShapes[layer]:layer==='sea'?['broken','streak','broken']:layer==='island'?['cumulus','broken','cumulus']:high?['streak','bank']:weather==='rain'?rainShapes:fairShapes;
   const shape=choices[Math.floor(rng()*choices.length)];
-  const width=(layer==='sea'?100+rng()*140:layer==='island'?170+rng()*200:layer==='cruising'?280+rng()*340:layer==='upper'?580+rng()*480:850+rng()*650)*p.width;
+  const width=(layer==='sea'?100+rng()*140:layer==='island'?170+rng()*200:layer==='cruising'?280+rng()*340:layer==='upper'?580+rng()*480:(weather==='cloudy'?420+rng()*450:850+rng()*650))*p.width;
   let height=layer==='sea'?35+rng()*45:width*(shape==='tower'?.62:shape==='bank'?.34:shape==='streak'?.43:.53);
   if(weather==='cloudy'&&layer!=='sea'){
    const aspect=shape==='humilis'?.48:shape==='tower'?1.12:shape==='streak'?.48:1;
    height*=aspect*(.78+rng()*.38);
   }
-  const base=layer==='sea'?65+rng()*100:layer==='island'?floor+55+rng()*140:layer==='cruising'?370+rng()*520:layer==='upper'?1450+rng()*1000:3100+rng()*1400;
+  const base=layer==='sea'?65+rng()*100:layer==='island'?floor+55+rng()*140:layer==='cruising'?370+rng()*520:layer==='upper'?1450+rng()*1000:3500+rng()*1300;
   const y=Math.max(height*1.1+18,base);
   if(layer==='sea'&&Math.hypot(x-harborRunway.x,z-harborRunway.z)<650)x+=800;
   return{x,z,y,width,height,depth:width*(.6+rng()*.4),shape,variant:Math.floor(rng()*2),rotation:rng()*Math.PI*2,seed:rng()*100000,island:layer==='island',layer};
@@ -75,7 +75,7 @@ export function createCloudLayout(seed:number,weather:WeatherId='cloudy'){
  const place=(candidate:CloudCell)=>{
   if(weather==='cloudy'){
    if(Math.hypot(candidate.x-cove.x,candidate.z-cove.z)<candidate.width+650)return false;
-   if(cells.some(other=>Math.hypot(candidate.x-other.x,candidate.z-other.z)<(candidate.width+other.width)*1.12+150))return false;
+   if(cells.some(other=>Math.hypot(candidate.x-other.x,candidate.z-other.z)<(candidate.width+other.width)*1.23+185))return false;
   }
   cells.push(candidate);return true;
  };

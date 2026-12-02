@@ -26,3 +26,19 @@ test('race shows exactly one gate across lap boundaries and none after completio
  race.state='COMPLETED';visual.update(race,40);assert.ok(visual.root.children.every(g=>!g.visible));
  race.reset();visual.reset();visual.update(race,41);assert.ok(visual.root.children.every(g=>!g.visible));
 });
+
+test('race gate stays circular on an oblique approach without changing its scoring plane',()=>{
+ const race=new RaceManager(),visual=new RaceVisual(),camera=new T.PerspectiveCamera(60,16/9,.1,5000);
+ race.state='RUNNING';
+ const gate=raceCourse[0],normal=gate.normal.clone();
+ camera.position.copy(gate.position).add(new T.Vector3(430,100,500));
+ camera.lookAt(gate.position.clone().add(new T.Vector3(-60,45,0)));
+ visual.update(race,0,camera);
+ const root=visual.root.children[0];
+ root.updateMatrixWorld();
+ const center=root.position.clone().project(camera);
+ const right=root.localToWorld(new T.Vector3(1,0,0)).project(camera);
+ const top=root.localToWorld(new T.Vector3(0,1,0)).project(camera);
+ assert.ok(Math.abs((right.x-center.x)*camera.aspect-(top.y-center.y))<1e-8);
+ assert.ok(gate.normal.equals(normal));
+});

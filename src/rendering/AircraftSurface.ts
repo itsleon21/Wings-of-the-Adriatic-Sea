@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {repairAircraftTangents} from './AircraftGeometry.ts';
 
 /** Upgrade GLTF standard surfaces so metal anisotropy and fabric specular controls really apply. */
 export function physicalAircraftMaterial(source:T.Material){
@@ -7,8 +8,48 @@ export function physicalAircraftMaterial(source:T.Material){
  material.defines={STANDARD:'',PHYSICAL:''};return material;
 }
 
+/** All fleet exports store indirect visibility in COLOR_0, independently of paint.
+ * Older fittings without a bake receive open-sky visibility, including when
+ * they share a material with a baked mesh. */
+export function prepareAircraftMeshes(root:T.Object3D,racer:boolean,maxAnisotropy:number,skySpecular?:T.IUniform<number>){
+ const upgraded=new Map<T.Material,T.Material>();
+ function finish(source:T.Material){
+  const existing=upgraded.get(source);
+  if(existing)return existing;
+  const material=physicalAircraftMaterial(source);
+  if(material instanceof T.MeshPhysicalMaterial){
+   prepareAircraftSurface(material,true,racer,skySpecular);
+   if(material.transparent)material.depthWrite=false;
+   for(const texture of [material.map,material.normalMap,material.roughnessMap,material.metalnessMap]){
+    if(texture&&texture.anisotropy!==maxAnisotropy){
+     texture.anisotropy=maxAnisotropy;
+     texture.needsUpdate=true;
+    }
+   }
+  }
+  upgraded.set(source,material);
+  return material;
+ }
+ root.traverse(mesh=>{
+  if(!(mesh instanceof T.Mesh))return;
+  const geometry=mesh.geometry;
+  repairAircraftTangents(geometry);
+  if(!geometry.hasAttribute('aircraftAO')){
+   const baked=geometry.getAttribute('color');
+   geometry.setAttribute('aircraftAO',baked??new T.Uint8BufferAttribute(new Uint8Array(geometry.getAttribute('position').count).fill(255),1,true));
+   geometry.deleteAttribute('color');
+  }
+  mesh.material=Array.isArray(mesh.material)?mesh.material.map(finish):finish(mesh.material);
+  mesh.castShadow=Array.isArray(mesh.material)?mesh.material.some(m=>!m.transparent):!mesh.material.transparent;
+  mesh.receiveShadow=true;
+ });
+ for(const [source,material] of upgraded)if(source!==material)source.dispose();
+ return new Set(upgraded.values());
+}
+
 /** Keep cavity shading in indirect light; sunlight and lacquer highlights stay intact. */
-export function prepareAircraftSurface(material:T.MeshPhysicalMaterial,hasAO:boolean,racer=false) {
+export function prepareAircraftSurface(material:T.MeshPhysicalMaterial,hasAO:boolean,racer=false,skySpecular:T.IUniform<number>={value:1}) {
+ material.userData.aircraftSurface=true;
  const name=material.name.toLowerCase();
  const propellerMetal=/mc72.*propeller.*alloy/.test(name);
  if(propellerMetal){
@@ -30,25 +71,27 @@ export function prepareAircraftSurface(material:T.MeshPhysicalMaterial,hasAO:boo
   material.anisotropy=.42;material.clearcoat=0;
  }else if(/brass|bronze|polished hub/.test(name)){
   material.roughness=material.roughnessMap?.88:.36;material.metalness=.78;material.clearcoat=0;material.anisotropy=.24;
- }else if(/mahogany|varnished|walnut/.test(name)){
+ }else if(/mahogany|varnished|walnut|spruce/.test(name)){
   material.metalness=0;material.roughness=material.roughnessMap?.96:.42;material.clearcoat=.28;material.clearcoatRoughness=.29;material.anisotropy=.16;
- }else if(name.includes('fabric')){
+ }else if(/fabric|doped linen/.test(name)){
   material.metalness=0;material.roughness=material.roughnessMap?1:.88;material.clearcoat=0;material.specularIntensity=.35;material.sheen=.23;material.sheenColor.setHex(0xe3ddca);material.sheenRoughness=.85;
- }else if(/leather|interior|intake shadow/.test(name)){
+ }else if(name==='painted planing bottom'||name==='trim dope'){
+  material.metalness=0;material.roughness=name==='trim dope'?.57:.43;material.clearcoat=.17;material.clearcoatRoughness=.33;
+ }else if(/leather|interior|intake shadow|upholstery/.test(name)){
   material.metalness=0;material.clearcoat=0;material.roughness=Math.max(.78,material.roughness);material.specularIntensity=.5;
- }else if(/steel|alloy|rigging|tension wire/.test(name)){
+ }else if(/steel|alloy|rigging|tension wire|satin metal/.test(name)){
   material.metalness=.82;material.roughness=material.roughnessMap?.95:/dark|steel|rigging|wire/.test(name)?.47:.28;material.clearcoat=0;material.anisotropy=.28;
  }
- if(name.includes('glass')){
+ if(name.includes('glass')||name==='triplex windscreen'){
   material.color.setRGB(.90,.94,.93);material.opacity=.22;material.depthWrite=false;
   material.metalness=0;material.roughness=.13;material.clearcoat=.25;material.clearcoatRoughness=.18;
  }
  const mixedSkin=racer&&name==='s6 mixed manufactured skin';
- const racingRed=name==='mc72 italian racing lacquer';
+ const racingRed=name==='mc72 italian racing lacquer'||name==='mc72 root fairing lacquer';
  const racePaint=racer&&!racingRed&&/enamel|lacquer|ivory markings|rudder green|rudder dope|race serial|race numerals/.test(name);
  if(racingRed){
-  material.metalness=0;material.roughness=material.roughnessMap?.83:.34;
-  material.clearcoat=.72;material.clearcoatRoughness=.21;material.specularIntensity=1;
+  material.metalness=0;material.roughness=material.roughnessMap?.98:.36;
+  material.clearcoat=.50;material.clearcoatRoughness=.27;material.specularIntensity=.94;
  }else if(racePaint){
   material.metalness=0;material.roughness=.58;material.clearcoat=.035;
   material.clearcoatRoughness=.54;material.specularIntensity=.52;
@@ -61,15 +104,21 @@ export function prepareAircraftSurface(material:T.MeshPhysicalMaterial,hasAO:boo
  material.clearcoatNormalMap=null;
  material.envMapIntensity=propellerMetal?.62:/lacquer|enamel/.test(name)?.96:/alloy|brass|bronze|gloster golden/.test(name)?1:.8;
  if(hasAO)material.vertexColors=false;
- const finish=/wooden|walnut|varnished ash|golden varnished propeller/.test(name)?'wood':/radiator/.test(name)?'radiator':/fabric/.test(name)?'fabric':/lacquer|enamel/.test(name)?'paint':'';
+ const m5Hull=name.includes('m5 mahogany');
+ if(m5Hull){material.clearcoat=.52;material.clearcoatRoughness=.22;}
+ const finish=/mahogany|wooden|walnut|varnished|spruce/.test(name)?'wood':/radiator|cooling skin/.test(name)?'radiator':/fabric|doped linen/.test(name)?'fabric':/lacquer|enamel/.test(name)?'paint':'';
+ const rolledMetal=!propellerMetal&&/brushed duralumin|satin metal fittings|gloster golden metallic skin/.test(name);
+ const variedFinish=finish==='paint'||finish==='wood'||finish==='radiator'||mixedSkin||rolledMetal;
  // Scene.environment supplies its own intensity, so scale the reflected lobe
  // in the shader as well as roughening the material in the flight model.
- const skySpecular={value:1};
- aircraftSkySpecular.set(material,skySpecular);
  material.onBeforeCompile=shader=>{
   shader.uniforms.aircraftSkySpecular=skySpecular;
   shader.fragmentShader='uniform float aircraftSkySpecular;\n'+shader.fragmentShader.replace(
    '#include <aomap_fragment>',`#include <aomap_fragment>
+   // Open water contributes cooler, weaker bounce than the unobstructed sky.
+   // Use world-space orientation so the gradient moves across a banking airframe.
+   float skyFacing=smoothstep(-.65,.85,inverseTransformDirection(normal,viewMatrix).y);
+   reflectedLight.indirectDiffuse*=mix(vec3(.65,.72,.76),vec3(1.04,1.035,1.02),skyFacing);
    reflectedLight.indirectSpecular*=aircraftSkySpecular;
    #ifdef USE_CLEARCOAT
     clearcoatSpecularIndirect*=aircraftSkySpecular;
@@ -82,9 +131,26 @@ export function prepareAircraftSurface(material:T.MeshPhysicalMaterial,hasAO:boo
      'roughnessFactor=mix(max(roughnessFactor,.55),clamp(roughnessFactor,.24,.36),smoothstep(.15,.76,metalnessFactor));':
      'roughnessFactor=clamp(.48+.28*roughnessFactor,.48,.72);'));
   }
-  if(finish){
+  // Preserve broad changes of finish across the airframe at chase-camera distance.
+  // Object-space variation is stable as the aircraft and camera travel together.
+  if(finish||variedFinish){
    shader.vertexShader='varying vec3 finishPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nfinishPoint=position;');
    shader.fragmentShader='varying vec3 finishPoint;\n'+shader.fragmentShader;
+  }
+  if(variedFinish){
+   shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+    float finishVariation=sin(finishPoint.z*2.1+.45*sin(finishPoint.x*2.3))*cos(finishPoint.x*1.7+finishPoint.y);
+    roughnessFactor=clamp(roughnessFactor+.045*finishVariation,.09,1.);`);
+  }
+  if(rolledMetal){
+   // Finish runs lengthwise on worked sheet. At flight distance the fine
+   // brushing integrates into a broad reflection instead of bright streaks.
+   shader.fragmentShader=shader.fragmentShader.replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
+    float brushAxis=(finishPoint.x+.7*finishPoint.y)*104.+.09*sin(finishPoint.z*3.);
+    float brushDetail=cos(brushAxis*6.28318)*(1.-smoothstep(.12,.52,fwidth(brushAxis)));
+    roughnessFactor=clamp(roughnessFactor+.024*brushDetail,.18,.89);`);
+  }
+  if(finish){
    const pattern=name.includes('varnished ash')?'finishPoint.x*47.+finishPoint.z*53.+sin(finishPoint.y*4.)*.24':finish==='wood'?'finishPoint.y*72.+sin(finishPoint.x*5.+finishPoint.z*13.)*.53':
     finish==='radiator'?'(finishPoint.x+finishPoint.y)*55.':
     finish==='fabric'?'(finishPoint.x+finishPoint.y)*240.':'finishPoint.z*2.7+sin(finishPoint.x*2.+finishPoint.y*3.)*.32';
@@ -93,22 +159,77 @@ export function prepareAircraftSurface(material:T.MeshPhysicalMaterial,hasAO:boo
     float finishDetail=cos(grainAxis*6.28318)*(1.-smoothstep(.15,.55,fwidth(grainAxis)));
     ${finish==='fabric'?'finishDetail*=cos(finishPoint.z*1400.)*(1.-smoothstep(.9,3.1,fwidth(finishPoint.z*1400.)));':''}
     diffuseColor.rgb*=1.+finishDetail*${finish==='wood'?'.14':finish==='radiator'?'.12':finish==='fabric'?'.07':'.009'};`);
+   if(name==='m5 light grey fabric'||name==='m5 doped linen rib tapes'){
+    // Fabric sags between ribs. Change the lighting normal so the relief
+    // follows the sun through a bank, including underneath the upper wing.
+    shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+     float ribPhase=finishPoint.x*6.283185/.33;
+     float ribVisibility=1.-smoothstep(.6,2.6,fwidth(ribPhase));
+     float ribSlope=.064*sin(ribPhase)*ribVisibility;
+     vec3 surfaceX=dFdx(-vViewPosition),surfaceY=dFdy(-vViewPosition);
+     vec3 acrossX=cross(surfaceY,normal),acrossY=cross(normal,surfaceX);
+     float area=dot(surfaceX,acrossX);
+     if(abs(area)>1e-9){
+      vec3 spanGradient=(acrossX*dFdx(finishPoint.x)+acrossY*dFdy(finishPoint.x))/area;
+      normal=normalize(normal-ribSlope*spanGradient*clamp(length(spanGradient),0.,1.));
+     }`);
+    shader.fragmentShader=shader.fragmentShader.replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
+     if(finishPoint.y>2.05){
+      float r=length(vec2(abs(finishPoint.x)-3.64,finishPoint.z+.47));
+      float aa=max(.001,fwidth(r));
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.028,.19,.11),1.-smoothstep(.54-aa,.54+aa,r));
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.84,.82,.75),1.-smoothstep(.35-aa,.35+aa,r));
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.47,.028,.019),1.-smoothstep(.17-aa,.17+aa,r));
+     }`);
+   }
+   if(m5Hull){
+    // Paint follows the hull stations on either side, including the upsweep at the bow.
+    shader.fragmentShader=shader.fragmentShader.replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
+     if(abs(finishPoint.x)<.85){
+      float station=finishPoint.z;
+      float chine=-.45+.38*pow(abs(station)/4.2,2.);
+      float trim=.22+.12*pow(abs(station)/4.2,2.);
+      float aa=max(.004,fwidth(finishPoint.y));
+      float grainPhase=finishPoint.y*98.+.8*sin(station*2.3)+finishPoint.x*6.;
+      float grain=.5+.5*sin(grainPhase)*(1.-smoothstep(.9,3.1,fwidth(grainPhase)));
+      vec3 wood=mix(vec3(.205,.049,.019),vec3(.285,.080,.030),grain*.55+.25);
+      diffuseColor.rgb=mix(vec3(.84,.84,.77),wood,smoothstep(chine-aa,chine+aa,finishPoint.y));
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.83,.59,.21),1.-smoothstep(.006,.009+aa,abs(finishPoint.y-trim)));
+
+     }`);
+   }
    shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=clamp(roughnessFactor+finishDetail*.035,.08,1.);');
+  }
+  if(finish==='fabric'){
+   // A small fraction of daylight passes through doped linen where the
+   // light is behind the wing. Baked enclosure still masks bays and roots.
+   shader.fragmentShader=shader.fragmentShader.replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
+    #if NUM_DIR_LIGHTS > 0
+     float backlight=max(0.,-dot(normal,directionalLights[0].direction));
+     reflectedLight.indirectDiffuse+=diffuseColor.rgb*directionalLights[0].color*(.040*backlight*backlight*aircraftSkySpecular);
+    #endif`);
   }
   shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',
    'roughnessFactor=mix(roughnessFactor,max(.86,roughnessFactor),(1.-aircraftSkySpecular)*.52);\n#include <normal_fragment_begin>');
+  if(finish==='radiator'){
+   // A bank of narrow cooling channels has a broader specular footprint
+   // once several grooves project into the same pixel.
+   shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+    vec3 grooveDx=dFdx(normal),grooveDy=dFdy(normal);
+    float grooveVariance=min(.08,.18*(dot(grooveDx,grooveDx)+dot(grooveDy,grooveDy)));
+    roughnessFactor=sqrt(min(1.,roughnessFactor*roughnessFactor+grooveVariance));`);
+  }
   if(finish==='paint'&&!racePaint){
    // Let the authored panel roughness modulate the varnish lobe as well as the substrate.
    shader.fragmentShader=shader.fragmentShader.replace('#include <lights_physical_fragment>',`#include <lights_physical_fragment>
     #ifdef USE_CLEARCOAT
      float exposedCoat=smoothstep(.54,.94,aircraftSkySpecular);
-     material.clearcoatRoughness=clamp(material.clearcoatRoughness+(roughnessFactor-.40)*.19-.055*exposedCoat,.14,.88);
-     material.clearcoat=min(1.,material.clearcoat*(1.+.57*exposedCoat));
+     material.clearcoatRoughness=clamp(material.clearcoatRoughness+(roughnessFactor-.40)*.19-.025*exposedCoat,.17,.88);
+     material.clearcoat=min(1.,material.clearcoat*(1.+.22*exposedCoat));
     #endif`);
    shader.fragmentShader=shader.fragmentShader.replace('vec3 totalDiffuse =',`
     #ifdef USE_CLEARCOAT
-     clearcoatSpecularDirect*=1.+.65*exposedCoat;
-     clearcoatSpecularIndirect*=1.+.28*exposedCoat;
+     clearcoatSpecularDirect*=1.+.20*exposedCoat;
     #endif
     vec3 totalDiffuse =`);
   }
@@ -121,15 +242,22 @@ export function prepareAircraftSurface(material:T.MeshPhysicalMaterial,hasAO:boo
   shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvAircraftAO=aircraftAO.r;');
   shader.fragmentShader='varying float vAircraftAO;\n'+shader.fragmentShader;
   shader.fragmentShader=shader.fragmentShader.replace('#include <aomap_fragment>',`#include <aomap_fragment>
-   float aircraftOcclusion=mix(1.0,clamp(vAircraftAO,0.0,1.0),.94);
+   float aircraftOcclusion=clamp(vAircraftAO,.27,1.);
    reflectedLight.indirectDiffuse*=aircraftOcclusion;
-   reflectedLight.indirectSpecular*=mix(1.0,aircraftOcclusion,.45);`);
+   #if defined(USE_ENVMAP) && defined(STANDARD)
+    float aircraftNV=saturate(dot(geometryNormal,geometryViewDir));
+    reflectedLight.indirectSpecular*=computeSpecularOcclusion(aircraftNV,aircraftOcclusion,material.roughness);
+   #endif
+   #ifdef USE_CLEARCOAT
+    clearcoatSpecularIndirect*=aircraftOcclusion;
+   #endif
+   #ifdef USE_SHEEN
+    sheenSpecularIndirect*=aircraftOcclusion;
+   #endif`);
  };
- material.customProgramCacheKey=()=> 'aircraft-finish-v7-'+finish+'-'+hasAO+'-'+racePaint+'-'+mixedSkin+'-'+name.includes('varnished ash');material.needsUpdate=true;
+ material.customProgramCacheKey=()=> 'aircraft-finish-v13-'+rolledMetal+'-'+(name==='m5 light grey fabric'||name==='m5 doped linen rib tapes')+'-'+m5Hull+'-'+finish+'-'+hasAO+'-'+racePaint+'-'+mixedSkin+'-'+name.includes('varnished ash');material.needsUpdate=true;
 }
 
-const aircraftSkySpecular=new WeakMap<T.Material,T.IUniform<number>>();
-export function setAircraftSkySpecular(material:T.Material,strength:number){
- const uniform=aircraftSkySpecular.get(material);
- if(uniform)uniform.value=strength;
+export function aircraftReflectionStrength(night:number,visibleLight:number,rain:number){
+ return T.MathUtils.lerp(.28,1,visibleLight)*(1-.64*night*rain);
 }

@@ -9,7 +9,7 @@ const layoutCapacity=80;
 type CloudLayout=ReturnType<typeof createCloudLayout>;
 function cloudyLife(time:number,seed:number){
  const phase=(time/(175+seed%110)+(seed%100)/100)%1;
- return T.MathUtils.smoothstep(phase,.03,.19)*(1-T.MathUtils.smoothstep(phase,.80,.98));
+ return T.MathUtils.smoothstep(phase,.015,.23)*(1-T.MathUtils.smoothstep(phase,.74,.99));
 }
 let atlasData:Uint8Array|undefined;
 /** Bake the eroded density fields once; one filtered 3D lookup replaces per-step shape/noise stacks. */
@@ -50,7 +50,9 @@ float density(vec3 p){
  vec3 uv=(p*.5+.5)*${(atlasSize-1)/atlasSize}+.5/${atlasSize}.;
  uv.z=(vKind+uv.z)/${atlasKinds}.;
  // Wispy lower skirt becomes denser upwards, leaving sea and low coasts readable.
- return textureLod(densityMap,uv,0.).r*vDensity*mix(.32,1.,smoothstep(-.80,.38,p.y));
+ float raw=textureLod(densityMap,uv,0.).r;
+ float evolving=smoothstep((1.-clamp(vDensity,0.,1.))*.42,1.,raw);
+ return mix(raw,evolving,.65)*vDensity*mix(.46,1.,smoothstep(-.52,.52,p.y));
 }
 void main(){
  vec3 rd=normalize(vLocal-vEye),safeRay=mix(vec3(-1.),vec3(1.),step(vec3(0.),rd))*max(abs(rd),vec3(.00001));

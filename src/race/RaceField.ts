@@ -1,34 +1,103 @@
 import * as T from 'three';
 import {FlightController} from '../aircraft/FlightController.ts';
 import {AircraftModel} from '../aircraft/AircraftModel.ts';
-import {raceAircraftCatalog} from './RaceAircraft.ts';
-import {RaceManager,raceLaunch,raceHeading,raceCourse} from './RaceManager.ts';
+import {getRaceAircraft,raceAircraftCatalog} from './RaceAircraft.ts';
+import {RaceManager} from './RaceManager.ts';
+import {raceCourse,raceGateSamples,raceHeading,raceLaunch,raceLine,raceStation} from './RaceCourse.ts';
 import {RaceControls} from './RaceControls.ts';
+import {RacePilot} from './RacePilot.ts';
+import type {RaceDifficulty} from './RacePilot.ts';
 import type {AircraftId} from '../aircraft/FlightConfig.ts';
+
 const clamp=T.MathUtils.clamp;
+interface Rival {
+ id:AircraftId;name:string;lane:number;
+ flight:FlightController;race:RaceManager;controls:RaceControls;pilot:RacePilot;model:AircraftModel;
+}
+
 export class RaceField{
- readonly rivals: {id:AircraftId;name:string;flight:FlightController;race:RaceManager;controls:RaceControls;model:AircraftModel}[]=[];
- readonly ready:Promise<unknown>;winner='';place=1;ended=false;finishFlight?:FlightController;
- constructor(scene:T.Scene,player:AircraftId,renderer?:T.WebGLRenderer){
-  const loads:Promise<unknown>[]=[];for(const a of raceAircraftCatalog.filter(a=>a.id!==player).slice(0,2)){const model=new AircraftModel(a.id),flight=new FlightController(false,a.tuning);scene.add(model.root);loads.push(model.load(renderer));this.rivals.push({id:a.id,name:a.name,flight,race:new RaceManager(),controls:new RaceControls(),model});}this.ready=Promise.all(loads);this.reset();
+ readonly rivals:Rival[];
+ readonly ready:Promise<boolean[]>;
+ readonly difficulty:RaceDifficulty;
+ winner='';place=1;ended=false;
+
+ constructor(scene:T.Scene,player:AircraftId,renderer?:T.WebGLRenderer,difficulty:RaceDifficulty='standard'){
+  this.difficulty=difficulty;
+  const selected=getRaceAircraft(player).id;
+  this.rivals=raceAircraftCatalog.filter(aircraft=>aircraft.id!==selected).map((aircraft,i)=>{
+   const model=new AircraftModel(aircraft.id),lane=i===0?-18:18;
+   scene.add(model.root);
+   return {
+    id:aircraft.id,name:aircraft.name,lane,model,flight:new FlightController(false,aircraft.tuning),
+    race:new RaceManager(),controls:new RaceControls(),pilot:new RacePilot(aircraft.tuning,difficulty,lane),
+   };
+  });
+  this.ready=Promise.all(this.rivals.map(rival=>rival.model.load(renderer)));
+  this.reset();
  }
- reset(){this.finishFlight=undefined;this.winner='';this.place=1;this.ended=false;this.rivals.forEach((r,i)=>{r.flight.reset();const side=i===0?-18:18;r.flight.moorAt(raceLaunch.x+Math.cos(raceHeading)*side,raceLaunch.z-Math.sin(raceHeading)*side,raceHeading);r.race.reset();r.controls.reset();r.model.root.position.copy(r.flight.position);});}
- progress(race:RaceManager,position:T.Vector3){if(race.state==='COMPLETED')return raceCourse.length;const i=race.index,p=raceCourse[i]?.position;if(!p)return 0;const previous=i?raceCourse[i-1].position:raceLaunch,direction=p.clone().sub(previous),length=direction.length();return i+clamp(position.clone().sub(previous).dot(direction)/(length*length),0,.999);}
- update(dt:number,player:FlightController,race:RaceManager,collides:(a:T.Vector3,b:T.Vector3)=>boolean){
-  if(dt<=0)return;if(this.ended){for(const r of this.rivals)if(r.flight.state==='AIRBORNE')r.flight.update(dt,{pitch:clamp((270-r.flight.position.y)*.015-r.flight.velocity.y*.1,-.2,.25),roll:.22,yaw:0,throttle:0});return;}
+ reset(){
+  this.winner='';this.place=1;this.ended=false;
   for(const r of this.rivals){
-   if(r.race.state==='COUNTDOWN'){r.race.update(dt,r.flight.position,r.flight.position);continue;}
-   if(r.race.state==='FAILED'||r.race.state==='COMPLETED')continue;
-   const p=r.race.current!,f=r.flight;let input={pitch:1,roll:0,yaw:0,throttle:1};
-   if(f.state==='AIRBORNE'){const target=r.race.recovering?p.position.clone().addScaledVector(p.normal,-Math.max(450,f.airspeed*5)):p.position;
-    const desired=Math.atan2(-(target.x-f.position.x),-(target.z-f.position.z)),error=Math.atan2(Math.sin(desired-f.heading),Math.cos(desired-f.heading));input={pitch:clamp((p.position.y-f.position.y)*.018-f.velocity.y*.13,-.18,.20)/f.tuning.maxPitch,roll:clamp(-error*2.7,-1,1),yaw:clamp(-error*.30,-.28,.28),throttle:clamp(((Math.abs(error)>.9&&f.position.distanceTo(p.position)<f.airspeed*4?.94:1)-f.throttle)*8,-1,1)};}
-   f.update(dt,r.controls.update(dt,input,f));if(collides(f.previousPosition,f.position))f.crash('与地形碰撞');if(f.state==='CRASHED')r.race.fail();else r.race.update(dt,f.previousPosition,f.position);
+   r.flight.reset();
+   r.flight.moorAt(raceLaunch.x+Math.cos(raceHeading)*r.lane,raceLaunch.z-Math.sin(raceHeading)*r.lane,raceHeading);
+   r.race.reset();r.controls.reset();r.pilot.reset();r.model.root.position.copy(r.flight.position);
   }
-  const entries=[{name:raceAircraftCatalog.find(a=>a.id===player.tuning.id)?.name??player.tuning.id,race,flight:player,position:player.position,player:true},...this.rivals.map(r=>({name:r.name,race:r.race,flight:r.flight,position:r.flight.position,player:false}))];
-  entries.sort((a,b)=>this.progress(b.race,b.position)-this.progress(a.race,a.position));this.place=entries.findIndex(e=>e.player)+1;
-  const finishers=entries.filter(e=>e.race.state==='COMPLETED').sort((a,b)=>a.race.elapsed-b.race.elapsed);
-  if(finishers.length){this.ended=true;this.winner=finishers[0].name;this.finishFlight=finishers[0].flight;this.place=finishers[0].player?1:Math.max(2,this.place);race.state='COMPLETED';}
  }
- render(alpha:number,dt:number){for(const r of this.rivals){r.model.root.position.lerpVectors(r.flight.previousPosition,r.flight.position,alpha);r.model.root.quaternion.slerpQuaternions(r.flight.previousOrientation,r.flight.orientation,alpha);const input=r.flight.surfaceInput;r.model.update(dt,r.flight.throttle,input.roll,input.pitch,input.yaw,r.flight.airspeed,r.flight.state==='AIRBORNE',r.flight.state==='CRASHED');}}
- dispose(){this.rivals.forEach(r=>{r.model.root.removeFromParent();r.model.dispose();});}
+ progress(race:RaceManager,position:T.Vector3){
+  if(race.state==='COMPLETED')return raceCourse.length;
+  const i=race.index,first=raceLine[raceGateSamples[i-1]??0].distance,last=raceLine[raceGateSamples[i]].distance;
+  return i+clamp((raceStation(position,i)-first)/(last-first),0,.999);
+ }
+ splitGap(race:RaceManager,index=race.sectors.length-1){
+  const time=race.sectors[index];
+  if(time===undefined)return;
+  let reference:Rival|undefined,best=Infinity;
+  for(const rival of this.rivals){
+   const split=rival.race.sectors[index];
+   if(split===undefined||split>=best)continue;
+   reference=rival;best=split;
+  }
+  if(reference)return {delta:time-best,at:Math.max(time,best),rival:reference.name};
+ }
+ update(dt:number,player:FlightController,race:RaceManager,collides:(a:T.Vector3,b:T.Vector3)=>boolean){
+  if(dt<=0)return;
+  const traffic=[player,...this.rivals.map(r=>r.flight)];
+  for(const r of this.rivals){
+   const f=r.flight;
+   if(r.race.state==='COUNTDOWN'){r.race.update(dt,f.position,f.position);continue;}
+   if(r.race.state==='FAILED')continue;
+   if(r.race.state==='COMPLETED'){
+    if(f.state==='AIRBORNE')f.update(dt,{pitch:clamp((285-f.position.y)*.015-f.velocity.y*.1,-.2,.25),roll:.22,yaw:0,throttle:0});
+    continue;
+   }
+   f.update(dt,r.controls.update(dt,r.pilot.input(dt,f,r.race,traffic),f));
+   if(collides(f.previousPosition,f.position))f.crash('与地形碰撞');
+   if(f.state==='CRASHED')r.race.fail();
+   else r.race.update(dt,f.previousPosition,f.position,f);
+  }
+  if(this.ended)return;
+  const entries=[
+   {name:getRaceAircraft(player.tuning.id).name,race,position:player.position,player:true},
+   ...this.rivals.map(r=>({name:r.name,race:r.race,position:r.flight.position,player:false})),
+  ];
+  const finishers=entries.filter(entry=>entry.race.state==='COMPLETED').sort((a,b)=>a.race.elapsed-b.race.elapsed);
+  if(!this.winner&&finishers.length)this.winner=finishers[0].name;
+  const inFlight=entries.filter(entry=>entry.race.state!=='COMPLETED'&&entry.race.state!=='FAILED');
+  const progress=inFlight.map(entry=>({entry,distance:this.progress(entry.race,entry.position)}));
+  progress.sort((a,b)=>b.distance-a.distance);
+  const standings=[...finishers,...progress.map(item=>item.entry),...entries.filter(entry=>entry.race.state==='FAILED')];
+  this.place=standings.findIndex(entry=>entry.player)+1;
+  this.ended=inFlight.length===0;
+ }
+ render(alpha:number,dt:number){
+  for(const r of this.rivals){
+   r.model.root.position.lerpVectors(r.flight.previousPosition,r.flight.position,alpha);
+   r.model.root.quaternion.slerpQuaternions(r.flight.previousOrientation,r.flight.orientation,alpha);
+   const input=r.flight.surfaceInput;
+   r.model.update(dt,r.flight.throttle,input.roll,input.pitch,input.yaw,r.flight.airspeed,r.flight.state==='AIRBORNE',r.flight.state==='CRASHED');
+  }
+ }
+ dispose(){
+  for(const r of this.rivals){r.model.root.removeFromParent();r.model.dispose();}
+ }
 }

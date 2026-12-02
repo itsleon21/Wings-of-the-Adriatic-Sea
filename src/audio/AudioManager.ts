@@ -3,6 +3,8 @@ import {StreamingHotelRadio} from './StreamingHotelRadio.ts';
 import {HotelRadio} from './HotelRadio.ts';
 import type {Vector3} from 'three';
 import {islands,hotelIsland,hotelScale} from '../world/WorldConfig.ts';
+interface HarborHornSource{position:Vector3;ferry:boolean}
+interface ActiveHarborHorn{boat:HarborHornSource;gain:GainNode;filter:BiquadFilterNode;pan:StereoPannerNode}
 interface EngineSoundState{rpm:number;cockpit:boolean;groundSpeed:number;planing:number}
 const engineVoices={
  m5:{pulses:3,harmonics:[1,.40,.22,.08,.04],blades:2},
@@ -12,6 +14,9 @@ const engineVoices={
 export class AudioManager {
  private background?:StreamingHotelRadio;private nearHotel=false;
  private hotelRadio?:HotelRadio;private hotelArrived=false;
+ private hornBuffer?:AudioBuffer;
+ private activeHorn?:ActiveHarborHorn;
+ private hornDelay=1.2;
  private taxiGain?:GainNode;private taxiFilter?:BiquadFilterNode;
  private bellClock=0;private engineFilter?:BiquadFilterNode;private splashBuffer?:AudioBuffer;private surfGain?:GainNode;private forestGain?:GainNode;private birdClock=0;private birdDelay=7;private birdIndex=0;
  private context?:AudioContext;private master?:GainNode;private music?:GainNode;private engine?:OscillatorNode;private engineGain?:GainNode;private windGain?:GainNode;private rainGain?:GainNode;
@@ -39,6 +44,7 @@ export class AudioManager {
     this.taxiFilter=ctx.createBiquadFilter();this.taxiFilter.type='lowpass';this.taxiFilter.frequency.value=650;
     this.taxiGain=ctx.createGain();this.taxiGain.gain.value=0;taxi.connect(this.taxiFilter);this.taxiFilter.connect(this.taxiGain);this.taxiGain.connect(this.master);taxi.start();
     this.engineGain.gain.value=0;this.windGain.gain.value=0;
+    void this.loadHarborHorn(ctx);
    }
    await this.context.resume();
   }catch{this.available=false;}
@@ -97,6 +103,51 @@ export class AudioManager {
   this.taxiFilter?.frequency.setTargetAtTime(420+Math.min(1800,surfaceSpeed*32),t,.2);
   this.rainGain?.gain.setTargetAtTime(rain*.17,t,.4);
   this.windGain.gain.setTargetAtTime(Math.min(.18,speed/400)+wind*.025+(onWater?Math.min(.06,speed/550):0),t,.1);
+ }
+ private async loadHarborHorn(context:AudioContext){
+  try{
+   const response=await fetch(import.meta.env.BASE_URL+'audio/harbor-ship-horn.mp3');
+   if(!response.ok)return;
+   const buffer=await context.decodeAudioData(await response.arrayBuffer());
+   if(context.state!=='closed')this.hornBuffer=buffer;
+  }catch{
+   // Harbor ambience can continue if the recording is unavailable.
+  }
+ }
+ harborHorn(dt:number,listener:Vector3,heading:number,source:()=>HarborHornSource|undefined){
+  const ctx=this.context,master=this.master;
+  if(!ctx||ctx.state!=='running'||!master||!this.hornBuffer||this.muted||this.volume===0||dt<=0)return;
+  this.hornDelay-=dt;
+  let horn=this.activeHorn;
+  if(!horn){
+   if(this.hornDelay>0)return;
+   const boat=source();
+   if(!boat){this.hornDelay=1;return;}
+
+   this.hornDelay=25+Math.random()*28;
+   const recording=ctx.createBufferSource();
+   const gain=ctx.createGain(),filter=ctx.createBiquadFilter(),pan=ctx.createStereoPanner();
+   horn=this.activeHorn={boat,gain,filter,pan};
+   recording.buffer=this.hornBuffer;
+   recording.playbackRate.value=boat.ferry?.96:1.08;
+   filter.type='lowpass';
+   filter.Q.value=.25;
+   gain.gain.value=0;
+   recording.connect(filter).connect(gain).connect(pan).connect(master);
+   recording.onended=()=>{
+    recording.disconnect();filter.disconnect();gain.disconnect();pan.disconnect();
+    if(this.activeHorn?.gain===gain)this.activeHorn=undefined;
+   };
+   recording.start();
+  }
+
+  const x=horn.boat.position.x-listener.x,z=horn.boat.position.z-listener.z;
+  const distance=Math.hypot(x,z,horn.boat.position.y-listener.y);
+  const proximity=Math.max(0,1-distance/650);
+  const t=ctx.currentTime;
+  horn.gain.gain.setTargetAtTime((horn.boat.ferry?.70:.54)*proximity**1.35,t,.10);
+  horn.filter.frequency.setTargetAtTime(580+3000*proximity,t,.15);
+  horn.pan.pan.setTargetAtTime((x*Math.cos(heading)-z*Math.sin(heading))/Math.max(1,distance)*.85,t,.10);
  }
  ambience(dt:number,position:Vector3,moored=false){
   if(!this.context||!this.master||!this.surfGain||!this.forestGain||dt<=0)return;

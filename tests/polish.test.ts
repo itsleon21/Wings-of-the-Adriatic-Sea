@@ -27,4 +27,7 @@ test('frame statistics exclude warmup, include stalls and reset after visibility
 test('offshore fishing circuit stays clear of islands and the harbor takeoff runway',()=>{
  for(let i=0;i<120;i++){const a=i/120*Math.PI*2,x=harbor.x-1000-Math.sin(a)*85,z=harbor.z-700+Math.cos(a)*130;for(const d of islands)assert.ok(terrainHeight(d,x,z)<-2);assert.ok(x<harbor.x-500);}
  const w=new World(),boat=w.root.getObjectByName('Harbor / offshore fishing boat')!;const start=boat.position.clone();w.update(1,new T.Vector3(),0,0,false,20);assert.ok(boat.position.distanceTo(start)>10);assert.ok(w.collides(boat.position.clone(),boat.position.clone().add(new T.Vector3(1,0,0))));
+ const finishes=new Set();
+ boat.traverse(part=>{if('material' in part)finishes.add(part.material);});
+ assert.ok(finishes.size>=6,'the offshore boat keeps separate finishes on its hull, glazing and fittings');
 });

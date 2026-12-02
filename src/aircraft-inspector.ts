@@ -3,7 +3,8 @@ import {Workshop,configuredParts} from './upgrades/Workshop';
 import {installedAppearance} from './upgrades/InstalledAppearance';
 import {FlightJournal} from './journey/FlightJournal';
 import {AircraftLivery} from './rendering/AircraftLivery';
-import {raceAircraftCatalog,isRaceAircraft} from './race/RaceAircraft.ts';
+import {raceAircraftCatalog} from './race/RaceAircraft.ts';
+import {raceDifficulties,resolveRaceDifficulty} from './race/RacePilot.ts';
 import {PackedSunShadows} from './rendering/PackedSunShadows';
 import * as T from 'three';
 import {mooringSites} from './world/Moorings';
@@ -11,13 +12,13 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import WebGL from 'three/addons/capabilities/WebGL.js';
 import {AircraftModel} from './aircraft/AircraftModel';
-import {aircraftCatalog,cruiseKmh,getAircraft,selectedAircraftId,saveAircraftSelection,isAircraftId} from './aircraft/AircraftCatalog';
+import {aircraftCatalog,cruiseKmh,selectedAircraftId,saveAircraftSelection,isAircraftId} from './aircraft/AircraftCatalog';
 import type {AircraftId} from './aircraft/FlightConfig';
 import './inspector.css';
 
 const app=document.querySelector<HTMLElement>('#hangar')!;
 const racing=new URLSearchParams(location.search).get('race')==='1',requestedReturn=new URLSearchParams(location.search).get('returnAircraft'),returnAircraft=isAircraftId(requestedReturn)?requestedReturn:'redwing';
-const fleetCatalog=racing?[...raceAircraftCatalog.filter(plane=>plane.id!=='m67'),getAircraft('mc72')]:aircraftCatalog;
+const fleetCatalog=racing?raceAircraftCatalog:aircraftCatalog;
 const requestedAircraft=selectedAircraftId();
 let selected=fleetCatalog.find(plane=>plane.id===requestedAircraft)??fleetCatalog[0];
 app.innerHTML=`<div id="model-viewport"></div>
@@ -38,14 +39,30 @@ function updateSelection(){
  text('aircraft-title',selected.name);text('aircraft-subtitle',selected.subtitle);text('aircraft-description',selected.description);const upgrades=configuredParts(new Workshop(),selected.id,racing?'?race=1':'');const note=document.querySelector('#aircraft-description')!;for(const p of upgrades){const row=document.createElement('p');row.textContent=p.name+'：'+p.effect;note.append(row);}const trial=document.createElement('a');trial.textContent='基础配置试飞 ↗';trial.href=`./?aircraft=${selected.id}&launch=1&trial=stock&configuration=stock`;if(!racing)note.append(trial);if(!racing){const workshop=document.createElement('a');workshop.textContent=' · 改装工坊 ↗';workshop.href=`./?aircraft=${selected.id}&workshop=1`;note.append(workshop);}
  document.querySelector('#span-value')!.innerHTML=`${selected.span.toFixed(1)} <small>m</small>`;
  document.querySelector('#length-value')!.innerHTML=`${selected.length.toFixed(1)} <small>m</small>`;
- text('handling-value',selected.id==='redwing'?'疾速 / 可翻滚':isRaceAircraft(selected.id)?'纪念赛 / 竞速':selected.id==='mc72'?'竞速 / 特技':'舒缓 / 观光');
- for(const button of document.querySelectorAll<HTMLButtonElement>('[data-aircraft]'))button.setAttribute('aria-pressed',String(button.dataset.aircraft===selected.id));
+ text('handling-value',racing?selected.subtitle:selected.id==='redwing'?'疾速 / 可翻滚':selected.id==='mc72'?'竞速 / 特技':'舒缓 / 观光');
+ for(const button of document.querySelectorAll<HTMLButtonElement>('.fleet-choice'))button.setAttribute('aria-pressed',String(button.dataset.aircraft===selected.id));
  (document.querySelector('#back-home') as HTMLAnchorElement).href=racing?`./index.html?aircraft=${encodeURIComponent(returnAircraft)}&launch=1&berth=coral&tour=1`:`./index.html?aircraft=${selected.id}`;
 }
 updateSelection();
-if(racing){text('back-home','← 返回珊瑚岛');document.querySelector('.departure-site')?.setAttribute('hidden','');document.querySelector('#select-aircraft')!.textContent='驾驶这架参加比赛 ↗';document.querySelector('.model-stage-label')!.textContent='SCHNEIDER MEMORIAL / RACE COLLECTION';}
+if(racing){
+ text('back-home','← 返回珊瑚岛');
+ const difficulty=document.querySelector<HTMLLabelElement>('.departure-site')!;
+ const selectedDifficulty=resolveRaceDifficulty(new URLSearchParams(location.search).get('difficulty'));
+ difficulty.innerHTML=`对手难度 <select id="race-difficulty" aria-label="对手难度">${Object.entries(raceDifficulties).map(([id,option])=>`<option value="${id}"${id===selectedDifficulty?' selected':''}>${option.label}</option>`).join('')}</select>`;
+ document.querySelector('#select-aircraft')!.textContent='驾驶这架参加比赛 ↗';
+ document.querySelector('.model-stage-label')!.textContent='SCHNEIDER MEMORIAL / RACE COLLECTION';
+}
 const depart=document.querySelector<HTMLButtonElement>('#select-aircraft')!;
-depart.addEventListener('click',()=>{saveAircraftSelection(selected.id);if(racing){location.href=`./index.html?race=1&aircraft=${selected.id}&launch=1&returnAircraft=${encodeURIComponent(returnAircraft)}&weather=sunny`;return;}const site=(document.querySelector('#departure-site') as HTMLSelectElement).value;location.href=`./index.html?aircraft=${selected.id}&launch=1${site?'&berth='+site:''}`;});
+depart.addEventListener('click',()=>{
+ saveAircraftSelection(selected.id);
+ if(racing){
+  const difficulty=document.querySelector<HTMLSelectElement>('#race-difficulty')!.value;
+  location.href=`./index.html?race=1&aircraft=${selected.id}&launch=1&returnAircraft=${encodeURIComponent(returnAircraft)}&weather=sunny&difficulty=${difficulty}`;
+  return;
+ }
+ const site=document.querySelector<HTMLSelectElement>('#departure-site')!.value;
+ location.href=`./index.html?aircraft=${selected.id}&launch=1${site?'&berth='+site:''}`;
+});
 if(!WebGL.isWebGL2Available()){
  text('loading','请使用支持 WebGL 2 的桌面浏览器。');depart.disabled=true;
 }else{
@@ -91,15 +108,15 @@ if(!WebGL.isWebGL2Available()){
  for(const button of document.querySelectorAll<HTMLButtonElement>('[data-view]'))button.addEventListener('click',()=>chooseView(button.dataset.view!));
  const souvenir=new FlightJournal(),livery=new AircraftLivery();const model=new AircraftModel(selected.id);scene.add(model.root);shadows.setAircraft(model.root);
  async function chooseAircraft(id:AircraftId){
-  const current=++request;selected=getAircraft(id);floor.position.y=-selected.tuning.hullOffset-.07;
-  focus.set(0,selected.id==='mc72'||isRaceAircraft(selected.id)?-.15:.65,selected.id==='mc72'?-.58:0);
+  const current=++request;selected=fleetCatalog.find(aircraft=>aircraft.id===id)??fleetCatalog[0];floor.position.y=-selected.tuning.hullOffset-.07;
+  focus.set(0,racing||selected.id==='mc72'?-.15:.65,selected.id==='mc72'?-.58:0);
   saveAircraftSelection(id);const url=new URL(location.href);url.searchParams.set('aircraft',id);if(racing)url.searchParams.set('race','1');history.replaceState(null,'',url);updateSelection();chooseView(view);renderer.domElement.setAttribute('aria-label',`${selected.name}三维模型`);
   const loading=document.querySelector<HTMLElement>('#loading')!;loading.hidden=false;loading.textContent=`正在准备${selected.name}…`;depart.disabled=true;
   const success=await model.load(renderer,id);if(current!==request)return;installedAppearance(model.root,configuredParts(new Workshop(),id, racing?'?race=1':''));shadows.prepare(model.root);livery.apply(model.root,souvenir.data.livery,id);
   loading.hidden=success;if(!success)loading.textContent='精细模型未加载，当前使用程序外形。可重新选择重试。';depart.disabled=false;
   const viewport=document.querySelector<HTMLElement>('#model-viewport')!;viewport.dataset.model=model.assetStatus;viewport.dataset.aircraft=id;
  }
- for(const button of document.querySelectorAll<HTMLButtonElement>('[data-aircraft]'))button.addEventListener('click',()=>{void chooseAircraft(button.dataset.aircraft as AircraftId);});
+ for(const button of document.querySelectorAll<HTMLButtonElement>('.fleet-choice'))button.addEventListener('click',()=>{void chooseAircraft(button.dataset.aircraft as AircraftId);});
  window.addEventListener('resize',resize);resize();void chooseAircraft(selected.id);
  const rotor=document.querySelector<HTMLInputElement>('#rotor')!;let previous=performance.now(),frames=0,frameStart=previous,animation=0;
  function render(now:number){const dt=Math.min(.05,(now-previous)/1000);previous=now;if(controls.enabled)controls.update();model.update(dt,rotor.checked?.75:0,0,0,0);shadows.update(renderer,scene,focus,shadowDirection,0,rotor.checked||model.rotor.angularSpeed>0);renderer.render(scene,camera);frames++;if(now-frameStart>1000){document.querySelector<HTMLElement>('#model-viewport')!.dataset.fps=(frames*1000/(now-frameStart)).toFixed(1);frames=0;frameStart=now;}animation=requestAnimationFrame(render);}

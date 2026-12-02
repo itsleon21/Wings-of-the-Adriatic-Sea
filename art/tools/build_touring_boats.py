@@ -145,6 +145,15 @@ def hull(body,detail,profile,french,near):
     detail.grid([bottom,top],GLASS);tube(detail,top,.012,ALLOY)
     for j in (0,len(top)//2,len(top)-1):tube(detail,[bottom[j],top[j]],.011,ALLOY)
     tube(detail,[(0,.10,fore+.60),(0,.34,fore+.54)],.022,DARK)
+    # Boarding handhold beside the occupied part of the cockpit, seated on
+    # the sheer at both ends. The two hulls have different cockpit stations.
+    for side in (-1,1):
+        grip=[]
+        for t,lift in [(0,0),(.09,.056),(.20,.070),(.80,.070),(.91,.056),(1,0)]:
+            z=aft-.59+.39*t
+            w=frame(z)[0]
+            grip.append((side*.91*w,deck(.91*w,z)+lift,z))
+        tube(detail,grip,.012,ALLOY,8)
 
 
 def wing(body,detail,half,chord,leading,height,*,dihedral=.045,french=False,tail=False,near=True):
@@ -181,15 +190,39 @@ def wing(body,detail,half,chord,leading,height,*,dihedral=.045,french=False,tail
         tube(detail,pts,.009,WOOD,5)
 
 
-def fin(body,profile,mat):
-    # Horizontal sections, with a round leading edge and a sharp rudder trailing edge.
-    rows=[]
-    for height,front,back,breadth in profile:
-        row=[]
-        for a in np.linspace(0,TAU,33):
-            t=(1-math.cos(a))/2;row.append((breadth*math.sin(a)*(1-.47*t),height,front+(back-front)*t))
-        rows.append(row)
-    body.grid(rows,mat,flip=False,closed=True)
+def fin(body,detail,profile,hinge,near):
+    # Separate the fixed fin and rudder at the hinge. Both cut faces turn
+    # under the cloth, so the narrow gap reads correctly from either side.
+    sections=np.asarray(profile)
+    def flank(y,z,side):
+        fore,aft,width=[np.interp(y,sections[:,0],col) for col in sections.T[1:]]
+        t=np.clip((z-fore)/(aft-fore),0,1)
+        bevel=.74+.26*min(1,abs(z-hinge)/.033)
+        return side*bevel*width*2*math.sqrt(t*(1-t))*(1-.47*t)
+    for moving in (False,True):
+        rows=[]
+        for y,fore,aft,_ in profile:
+            start,end=(hinge+.007,aft) if moving else (fore,hinge-.007)
+            if end<=start:
+                raise ValueError('Rudder hinge is outside the fin')
+            stations=start+(end-start)*(.5-.5*np.cos(np.linspace(0,math.pi,15 if near else 8)))
+            face=[(flank(y,z,1),y,z) for z in stations]
+            face += [(flank(y,z,-1),y,z) for z in reversed(stations)]
+            rows.append(face+[face[0]])
+        body.grid(rows,LINEN,closed=True)
+        for end in (0,-1):
+            rim=rows[end]
+            body.grid([rim,[np.mean(rim[:-1],axis=0)]*len(rim)],LINEN,flip=end==0)
+    if near:
+        for side in (-1,1):
+            for y in (.76,1.04,1.32):
+                aft=np.interp(y,sections[:,0],sections[:,2])
+                rows=[]
+                for across in (-1,0,1):
+                    yy=y+.017*across
+                    rows.append([(flank(yy,z,side)+side*(.006 if across==0 else -.001),yy,z)
+                                 for z in np.linspace(hinge+.025,aft-.022,9)])
+                detail.grid(rows,LINEN,flip=side<0)
 
 
 def strut(mesh,a,b,chord,thick,material=WOOD):
@@ -200,6 +233,37 @@ def strut(mesh,a,b,chord,thick,material=WOOD):
         p=(1-t)*np.array(a)+t*np.array(b)
         rings.append([p+f*(fore*chord*math.cos(u)+across*thick*math.sin(u)) for u in np.linspace(0,TAU,13)])
     mesh.grid(rings,material,flip=True,closed=True)
+
+
+def outrigger(body,detail,x,z,half_length,french,parasol,near):
+    """Spray-shedding bow, deck shoulder, hard chine and immersed V bottom."""
+    # Station, half beam, sheer, keel in metres. Keep the old mounting and
+    # water-contact envelope while giving each service its own bow and stern.
+    transom=.077 if french else .040 if parasol else .055
+    peak=-.085 if parasol else -.10
+    stations=np.array([
+        (-1,.008,peak+.012,peak-.025),(-.84,.096,peak-.005,-.31),
+        (-.52,.177,peak-.013,-.48),(0,.213,peak-.019,-.545),
+        (.19,.208,peak-.019,-.54),(.21,.207,peak-.020,-.485),
+        (.64,.159 if french else .134,peak-.036,-.405),(1,transom,peak-.074,-.30)])
+    sections=spaced(stations[:,0],.13) if near else stations[:,0]
+    def frame(t):
+        return [np.interp(t,stations[:,0],col) for col in stations.T[1:]]
+    def section(t):
+        w,deck,keel=frame(t)
+        ring=[(0,1),(.73,.96),(.97,.86),(1,.39),(.57,.20),(0,0),
+              (-.57,.20),(-1,.39),(-.97,.86),(-.73,.96),(0,1)]
+        return [(x+w*u,keel+(deck-keel)*v,z+t*half_length) for u,v in ring]
+    rings=[section(t) for t in sections]
+    body.grid(rings,lambda i,j: BOTTOM if 3<=j<=6 else HULL,closed=True,
+              uv=lambda i,j:(sections[i]*half_length,j*.15))
+    for end in (0,-1):
+        ring=rings[end]
+        body.grid([ring,[np.mean(ring[:-1],axis=0)]*len(ring)],HULL,flip=end==0)
+    if near:
+        for zz in (-.30,.30):
+            _,y,_=frame(zz/half_length)
+            oval(detail,(x,y-.003,z+zz),(.075,.016,.103),ALLOY,16,6)
 
 
 def wheel(mesh,centre,r,near):
@@ -294,9 +358,7 @@ def build(french=False, parasol=False):
         base=tail_end
         profile=[(.25,base-.90,base-.29,.044),(.53,base-1.12,base-.08,.052),(.76,base-.99,base,.058),
                  (1.09,base-.78,base-.025,.055),(1.36,base-.62,base-.05,.048),(1.54,base-.50,base-.09,.038),(1.60,base-.34,base-.19,.018)]
-        fin(body,profile,LINEN)
-        if near:
-            tube(detail,[(0.055,yy,base-.34) for yy in (.68,.94,1.19,1.41,1.55)],.011,WOOD,6)
+        fin(body,detail,profile,base-.32,near)
         for side in (-1,1):
             # S.56 has one staggered bay; the Schreck carries two braced bays.
             stations=[] if parasol else [.46,.81] if french else [.77]
@@ -326,7 +388,7 @@ def build(french=False, parasol=False):
                 if near:oval(detail,b,(.058,.061,.055),ALLOY,12,6)
             fx=side*(2.55 if parasol else bottom_half*.76)
             float_z=-.09 if french else -.31
-            oval(body,(fx,-.32,float_z),(.215,.225,.86 if french else .66),HULL,22 if near else 12,10 if near else 6)
+            outrigger(body,detail,fx,float_z,.86 if french else .66,french,parasol,near)
             for zz in (float_z-.30,float_z+.30):
                 if parasol:
                     strut(body,(fx,-.19,zz),(side*.66,.13,zz-.24),.073,.047)

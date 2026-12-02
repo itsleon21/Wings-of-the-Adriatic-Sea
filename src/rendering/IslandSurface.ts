@@ -15,7 +15,7 @@ export class IslandSurface {
   this.texture=new T.DataTexture(data,size,size,T.RedFormat);this.texture.wrapS=this.texture.wrapT=T.RepeatWrapping;this.texture.magFilter=T.LinearFilter;this.texture.minFilter=T.LinearMipmapLinearFilter;this.texture.generateMipmaps=true;this.texture.needsUpdate=true;
  }
  prepare(root:T.Object3D){root.traverse(object=>{if(!(object instanceof T.Mesh))return;for(const material of Array.isArray(object.material)?object.material:[object.material]){
-  if(!(material instanceof T.MeshStandardMaterial)||this.prepared.has(material))continue;this.prepared.add(material);
+  if(!(material instanceof T.MeshStandardMaterial)||material.userData.aircraftSurface||this.prepared.has(material))continue;this.prepared.add(material);
   const previousCompile=material.onBeforeCompile,previousKey=material.customProgramCacheKey();
   material.onBeforeCompile=(shader,renderer)=>{previousCompile.call(material,shader,renderer);
    shader.uniforms.islandGrain={value:this.texture};shader.uniforms.islandWetness=this.wetness;shader.uniforms.districtNight=this.night;shader.uniforms.districtMap={value:this.district.texture};shader.uniforms.districtAreas={value:this.district.areas};

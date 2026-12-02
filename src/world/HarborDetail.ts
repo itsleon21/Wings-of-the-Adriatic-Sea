@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import type {IslandDefinition} from './WorldConfig.ts';
-import {random} from './WorldConfig.ts';
+import {random,terrainHeight} from './WorldConfig.ts';
 import {quayFingers} from './IslandDetails.ts';
 import type {SettlementLayout} from './SettlementLayout.ts';
 
@@ -20,10 +20,27 @@ export function buildHarborDetail(d:IslandDefinition,layout:SettlementLayout){
   const box=(x:number,y:number,z:number,w:number,h:number,depth:number,color:number)=>add(new T.BoxGeometry(w,h,depth),color,...local(x,y,z),p.angle);
   // Small balcony boxes, glazed storefront boards and striped canvas carry detail where a low pass sees it.
   const front=p.depth*.53,canopyColor=(d.id==='town'?[0x628c84,0xad624c,0xc9964e]:[0x74837d,0x998764,0x687e86])[decorated%3];
-  if(p.kind!=='HouseFisher'){
+  const townShop=d.id==='town'&&p.district==='waterfront'&&p.kind!=='HouseFisher'&&p.kind!=='HouseGranary';
+  if(townShop){
+   const width=Math.min(4.7,p.width*.39),height=Math.min(2.55,p.height*.31),entry=p.depth*.513;
+   const sign=[0x365d55,0x883e30,0x77513b][decorated%3];
+   box(0,height/2,entry,width+.48,height+.23,.25,0xc3b08f);
+   box(0,height/2,entry+.16,width,height,.16,0x544436);
+   box(-width*.22,height*.58,entry+.26,width*.47,height*.66,.06,0x394e4e);
+   box(width*.22,height*.60,entry+.26,width*.35,height*.69,.07,0x4f6260);
+   box(-width*.22,height*.58,entry+.31,.09,height*.67,.06,0x7d6045);
+   box(0,height*.53,entry+.32,width*.94,.08,.08,0x886749);
+   box(width*.21,height*.40,entry+.31,.11,.10,.09,0xbb9353);
+   box(0,height+.31,entry+.28,width+.25,.42,.16,sign);
+   box(0,height+.31,entry+.37,width*.57,.055,.035,0xdfcba1);
+   const stoop=local(0,0,entry+.8);
+   const ground=terrainHeight(d,stoop[0],stoop[2]),rise=Math.max(.32,p.ground+.10-ground);
+   box(0,.10-rise/2,entry+.75,width+.60,rise,1.75,0xb4a487);
+  }
+  if(p.kind!=='HouseFisher'&&(d.id!=='town'||townShop||decorated%3===0)){
    // Sloping canvas sags between the wall rail and outer roller. The hem follows
    // a scalloped profile, visible in silhouette against sunlit shop fronts.
-   const depth=1.62,back=front-.10;
+   const depth=townShop?1.88:1.62,back=townShop?front-.20:front-.10;
    for(let stripe=0;stripe<8;stripe++){
     const tint=stripe%2?0xd9cfad:canopyColor;
     const fabric=new T.BoxGeometry(.6,.052,depth,1,1,6);

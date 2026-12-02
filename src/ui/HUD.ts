@@ -1,3 +1,4 @@
+import {drawChartAnchor,drawChartInk} from './ChartInk.ts';
 import {instrumentMarkup,instrumentAngle} from './InstrumentPanel';
 import {guideMarkup} from './GuideContent';
 import type {Checkpoint} from '../missions/MissionManager.ts';
@@ -17,8 +18,9 @@ import type {AircraftDefinition} from '../aircraft/AircraftCatalog';
 export interface Actions{invertPitch:(enabled:boolean)=>void;time:(id:TimeId)=>void;automaticTime:(enabled:boolean)=>void;camera:()=>void;weather:(id:WeatherId)=>void;automaticWeather:(enabled:boolean)=>void;start:()=>void;pause:()=>void;reset:()=>void;recover:()=>void;challenge:()=>void;sound:()=>void;quality:(id:QualityId)=>void;comfort:(enabled:boolean)=>void;volume:(value:number)=>void;musicVolume:(value:number)=>void}
 const names={ON_WATER:'水面待机',TAKEOFF_RUN:'水面滑跑',AIRBORNE:'空中巡航',LANDING:'着水减速',CRASHED:'飞行中断',RESETTING:'返回港口'};
 export class HUD {
- private maxGaugeSpeed=400;private flightStartedAt=0;private raceMap?:{points:Checkpoint[];index:number;start:{x:number;z:number}};
- setRaceMap(points:Checkpoint[],index:number,start:{x:number;z:number}){this.raceMap={points,index,start};}
+ private maxGaugeSpeed=400;private flightStartedAt=0;
+ private raceMap?:{points:Checkpoint[];index:number;start:{x:number;z:number};line:readonly {position:{x:number;z:number}}[]};
+ setRaceMap(points:Checkpoint[],index:number,start:{x:number;z:number},line:readonly {position:{x:number;z:number}}[]=points){this.raceMap={points,index,start,line};}
  private pitchUp='W';private pitchDown='S';private controlTexts:{node:Text;original:string}[]=[];
  private landingMode:'auto'|'open'|'closed'='auto';private refs=new Map<string,HTMLElement>();private canvas:HTMLCanvasElement;private context:CanvasRenderingContext2D;
  constructor(app:HTMLElement,actions:Actions,aircraft:AircraftDefinition,private readonly touringAircraft:()=>TouringChart = ()=>({aircraft:[],routes:[]})){
@@ -35,7 +37,7 @@ export class HUD {
 
   <aside class="mooring-hint play-ui" id="mooring-hint" hidden></aside>
   <footer class="flight-rail play-ui" aria-label="飞行仪表与操作">${instrumentMarkup(this.maxGaugeSpeed,landing)}<div class="flight-summary"><small>${aircraft.name} / ${aircraft.number}</small><strong id="flight-region">港口基地</strong><div class="flight-status"><span class="status-dot"></span><span id="state">水面待机</span><small id="heading">090° E</small></div></div><nav class="deck-shortcuts" aria-label="快捷操作"><button id="deck-tools" aria-expanded="false" aria-controls="flight-tools">工具 ＋</button><button id="deck-environment" aria-expanded="false">环境</button></nav><nav class="flight-tools" id="flight-tools" aria-label="飞行工具"><button id="deck-mission" aria-expanded="false" aria-controls="flight-journal">环岛游览</button><button class="camera-toggle" id="camera" aria-label="切换摄像机视角">追尾 <kbd>C</kbd></button><button id="map-toggle" aria-controls="chart" aria-expanded="false">航图 <kbd>M</kbd></button><button id="sound" aria-label="切换声音">声音 开</button><button class="landing-toggle" id="landing-toggle" aria-pressed="false">着水指导 <kbd>L</kbd></button><button class="guide-toggle" id="help">操作指南 <kbd>H</kbd></button></nav></footer>
-  <aside class="chart" id="chart" hidden aria-label="群岛航图"><div class="chart-heading"><span>FLIGHT ATLAS / 航行地图</span><button id="chart-close" aria-label="关闭航图">×</button></div><div><span>群岛航图</span><span>${WorldBounds.size/1000} × ${WorldBounds.size/1000} KM</span></div><canvas id="chart-canvas" width="480" height="480" aria-label="群岛航图、观光航线与飞机位置"></canvas><footer><span id="chart-caption">港口基地</span><span>按 M 关闭 · 飞行继续</span></footer></aside>
+  <aside class="chart" id="chart" hidden aria-label="群岛航图"><header class="chart-heading"><div><h2>群岛航图</h2><span>ADRIATIC FLIGHT ATLAS</span></div><button id="chart-close" aria-label="关闭航图" title="关闭航图（M）">×</button></header><canvas id="chart-canvas" width="480" height="480" aria-label="群岛航图、观光航线与飞机位置"></canvas><footer><div class="chart-legend"><span><i class="chart-player"></i>本机</span><span><i class="chart-traffic"></i>观光航线</span></div><span id="chart-caption">港口基地</span><kbd>M</kbd></footer></aside>
   <div class="bottom-hint play-ui" id="hint">按住 <kbd>Shift</kbd> 加油门，达到 90 km/h 后按 <kbd>W</kbd> 抬头起飞</div>
 
   ${guideMarkup(aircraft,takeoff)}
@@ -152,32 +154,33 @@ export class HUD {
  }
  private drawMap(f:FlightController,m:MissionManager){
   const c=this.context,w=this.canvas.width,s=w/WorldBounds.size,convert=(x:number,z:number)=>[(x-WorldBounds.minX)*s,(z-WorldBounds.minZ)*s];c.clearRect(0,0,w,w);
-  c.strokeStyle='#83998c33';c.lineWidth=1;for(let i=0;i<6;i++){c.beginPath();c.moveTo(i*w/5,0);c.lineTo(i*w/5,w);c.moveTo(0,i*w/5);c.lineTo(w,i*w/5);c.stroke();}
+  c.strokeStyle='#80634524';c.lineWidth=1;for(let i=0;i<6;i++){c.beginPath();c.moveTo(i*w/5,0);c.lineTo(i*w/5,w);c.moveTo(0,i*w/5);c.lineTo(w,i*w/5);c.stroke();}
   for(const d of islands){const [x,y]=convert(d.x,d.z);
    if(d.id===northCoast.id){
     const width=WorldBounds.size, west=WorldBounds.minX, east=WorldBounds.maxX;
-    c.fillStyle='#b6b68b';c.beginPath();c.moveTo(0,0);
+    c.fillStyle='#b4ad7c';c.beginPath();c.moveTo(0,0);
     for(let wx=west;wx<=east;wx+=width/500){
      const [sx,sy]=convert(wx,d.z+northShoreOffset(wx)+8);
      c.lineTo(sx,Math.max(0,sy));
     }
     c.lineTo(w,0);c.closePath();c.fill();
-    c.fillStyle='#294d4c';c.font='16px "Songti SC",serif';c.textAlign='center';c.fillText(d.name,x,15);
+    c.fillStyle='#294d4c';c.font='16px "Songti SC",serif';c.textAlign='center';c.fillText(d.name,x,23);
     continue;
    }
-   if(d.id==='coral'){c.strokeStyle='#9bbbaa';c.lineWidth=5;for(const [a,b] of coralReefLinks){const p=coralIslets[a],q=coralIslets[b];c.beginPath();c.moveTo(x+p.x*d.rx*s,y+p.z*d.rz*s);c.lineTo(x+q.x*d.rx*s,y+q.z*d.rz*s);c.stroke();}c.fillStyle='#b6b68b';for(const p of coralIslets){c.beginPath();c.ellipse(x+p.x*d.rx*s,y+p.z*d.rz*s,p.rx*d.rx*s,p.rz*d.rz*s,0,0,Math.PI*2);c.fill();}c.fillStyle='#294d4c';c.font='16px "Songti SC",serif';c.textAlign='center';c.fillText(d.name,x,y-25);continue;}c.fillStyle=d.id==='cove'?'#8d9c85':'#b6b68b';c.beginPath();for(let i=0;i<48;i++){const a=i/48*Math.PI*2,t=a+(d.id==='harbor'?-Math.PI/2:d.id==='cove'?Math.PI:0),r=d.id==='town'?1+.085*Math.sin(t*2+.4)+.04*Math.sin(t*3-1)+.025*Math.cos(t*7):1+.065*Math.sin(t*5+d.seed)+.04*Math.cos(t*9+d.seed);const px=d.x+Math.cos(a)*(d.id==='harbor'||d.id==='hotel'?d.rz:d.rx)*r,pz=d.z+Math.sin(a)*(d.id==='harbor'||d.id==='hotel'?d.rx:d.rz)*r,p=d.id==='town'?townPoint(d,px,pz):d.id==='cove'?covePoint(d,px,pz):{x:px,z:pz};c.lineTo(...convert(p.x,p.z) as [number,number]);}c.closePath();c.fill();if(d.bay){c.save();c.clip();c.globalCompositeOperation='destination-out';c.beginPath();if(d.id==='cove'){c.ellipse(x-25*s,y,137*s,174*s,0,0,Math.PI*2);c.rect(x-340*s,y-23*s,240*s,116*s);}else if(d.id==='harbor')c.ellipse(x-d.rz*bayProfile(d).offset*s,y,d.rz*bayProfile(d).rz*1.05*s,d.rx*bayProfile(d).rx*1.05*s,0,0,Math.PI*2);else{const bay=bayProfile(d),p=townPoint(d,d.x,d.z+d.rz*bay.offset),[bx,by]=convert(p.x,p.z);c.ellipse(bx,by,d.rx*bay.rx*1.05*s,d.rz*bay.rz*1.05*s,-townYaw,0,Math.PI*2);}c.fill();c.restore();}c.fillStyle='#294d4c';c.font='16px "Songti SC",serif';c.textAlign='center';c.fillText(d.name,x,y-4);}
+   if(d.id==='coral'){c.strokeStyle='#9bbbaa';c.lineWidth=5;for(const [a,b] of coralReefLinks){const p=coralIslets[a],q=coralIslets[b];c.beginPath();c.moveTo(x+p.x*d.rx*s,y+p.z*d.rz*s);c.lineTo(x+q.x*d.rx*s,y+q.z*d.rz*s);c.stroke();}c.fillStyle='#b4ad7c';for(const p of coralIslets){c.beginPath();c.ellipse(x+p.x*d.rx*s,y+p.z*d.rz*s,p.rx*d.rx*s,p.rz*d.rz*s,0,0,Math.PI*2);c.fill();}c.fillStyle='#294d4c';c.font='16px "Songti SC",serif';c.textAlign='center';c.strokeStyle='#f1e4c5';c.lineWidth=3;c.lineJoin='round';c.strokeText(d.name,x,y-25);c.fillText(d.name,x,y-25);continue;}c.fillStyle=d.id==='cove'?'#929978':'#b4ad7c';c.beginPath();for(let i=0;i<48;i++){const a=i/48*Math.PI*2,t=a+(d.id==='harbor'?-Math.PI/2:d.id==='cove'?Math.PI:0),r=d.id==='town'?1+.085*Math.sin(t*2+.4)+.04*Math.sin(t*3-1)+.025*Math.cos(t*7):1+.065*Math.sin(t*5+d.seed)+.04*Math.cos(t*9+d.seed);const px=d.x+Math.cos(a)*(d.id==='harbor'||d.id==='hotel'?d.rz:d.rx)*r,pz=d.z+Math.sin(a)*(d.id==='harbor'||d.id==='hotel'?d.rx:d.rz)*r,p=d.id==='town'?townPoint(d,px,pz):d.id==='cove'?covePoint(d,px,pz):{x:px,z:pz};c.lineTo(...convert(p.x,p.z) as [number,number]);}c.closePath();c.save();c.strokeStyle='#738c7b55';c.lineWidth=5;c.stroke();c.strokeStyle='#635d45';c.lineWidth=1.15;c.stroke();c.restore();c.fill();if(d.bay){c.save();c.clip();c.globalCompositeOperation='destination-out';c.beginPath();if(d.id==='cove'){c.ellipse(x-25*s,y,137*s,174*s,0,0,Math.PI*2);c.rect(x-340*s,y-23*s,240*s,116*s);}else if(d.id==='harbor')c.ellipse(x-d.rz*bayProfile(d).offset*s,y,d.rz*bayProfile(d).rz*1.05*s,d.rx*bayProfile(d).rx*1.05*s,0,0,Math.PI*2);else{const bay=bayProfile(d),p=townPoint(d,d.x,d.z+d.rz*bay.offset),[bx,by]=convert(p.x,p.z);c.ellipse(bx,by,d.rx*bay.rx*1.05*s,d.rz*bay.rz*1.05*s,-townYaw,0,Math.PI*2);}c.fill();c.restore();}c.fillStyle='#294d4c';c.font='16px "Songti SC",serif';c.textAlign='center';c.strokeStyle='#f1e4c5';c.lineWidth=3;c.lineJoin='round';c.strokeText(d.name,x,y-12);c.fillText(d.name,x,y-12);}
+  drawChartInk(c,w);
   if(m.state==='RUNNING'){c.strokeStyle='#bc5e3d';c.setLineDash([5,7]);c.beginPath();route.forEach((p,i)=>{const[x,y]=convert(p.position.x,p.position.z);if(i===0)c.moveTo(x,y);else c.lineTo(x,y);});c.stroke();c.setLineDash([]);route.forEach((p,i)=>{const[x,y]=convert(p.position.x,p.position.z);c.fillStyle=i<m.index?'#778e76':i===m.index?'#ba482c':'#e7dcc1';c.beginPath();c.arc(x,y,5,0,Math.PI*2);c.fill();});}
   if(this.raceMap){
-   const {points,index,start}=this.raceMap;
+   const {points,index,start,line}=this.raceMap;
    c.strokeStyle='#a34b2c';c.lineWidth=2;c.setLineDash([5,5]);c.beginPath();
    const [startX,startY]=convert(start.x,start.z);c.moveTo(startX,startY);
-   points.forEach(p=>{const[x,y]=convert(p.position.x,p.position.z);c.lineTo(x,y);});
+   line.forEach(p=>{const[x,y]=convert(p.position.x,p.position.z);c.lineTo(x,y);});
    c.stroke();c.setLineDash([]);
    [start,...points.map(p=>p.position)].forEach((position,mark)=>{
     const i=mark-1;
     const[x,y]=convert(position.x,position.z),endpoint=mark===0||i===points.length-1;
     c.fillStyle=i===index?'#b74723':'#b59a65';c.beginPath();c.arc(x,y,i===index?7:4,0,Math.PI*2);c.fill();
-    const label=mark===0?'起点 / START':i===points.length-1?'终点 / FINISH':String(i+1);
+    const label=mark===0?'起点 / START':i===points.length-1?'终点 / FINISH':i===index?String(i+1):'';
     c.font=endpoint?'bold 13px Georgia':'12px Georgia';c.textAlign='center';
     if(endpoint){const width=c.measureText(label).width+12;c.fillStyle='#f4e7c8';c.fillRect(x-width/2,y-30,width,20);}
     c.fillStyle='#354f46';c.fillText(label,x,y-15);
@@ -185,9 +188,9 @@ export class HUD {
   }
   const touring=this.touringAircraft();
   c.save();
-  c.strokeStyle='#185461';
-  c.lineWidth=1.4;
-  c.setLineDash([4,4]);
+  c.strokeStyle='#37595358';
+  c.lineWidth=.8;
+  c.setLineDash([2,5]);
   for(const path of touring.routes){
    c.beginPath();
    for(const point of path){
@@ -215,7 +218,7 @@ export class HUD {
    c.restore();
   }
   const [x,y]=convert(f.position.x,f.position.z);c.save();c.translate(Math.max(6,Math.min(w-6,x)),Math.max(6,Math.min(w-6,y)));c.rotate(-f.heading);c.fillStyle='#b43725';c.beginPath();c.moveTo(0,-11);c.lineTo(7,8);c.lineTo(0,4);c.lineTo(-7,8);c.closePath();c.fill();c.restore();
-  for(const site of mooringSites){const [mx,my]=convert(site.berth.x,site.berth.z);c.strokeStyle='#526f75';c.lineWidth=2;c.strokeRect(mx-3,my-3,6,6);}
-  c.fillStyle='#42615c';c.font='14px Georgia';c.fillText('N ↑',w-26,25);c.textAlign='left';c.fillText(`${WorldBounds.size/1000} × ${WorldBounds.size/1000} km`,14,w-16);c.fillRect(14,w-40,1000*s,2);c.fillText('1 km',14,w-47);
+  for(const site of mooringSites){const [mx,my]=convert(site.berth.x,site.berth.z);drawChartAnchor(c,mx,my);}
+  c.fillStyle='#42615c';c.font='14px Georgia';c.textAlign='left';c.fillText(`${WorldBounds.size/1000} × ${WorldBounds.size/1000} km`,14,w-16);c.fillRect(14,w-40,1000*s,2);c.fillText('1 km',14,w-47);
  }
 }

@@ -5,7 +5,7 @@ import type {CoastalLandmarkSite} from './CoastalLandmarkSites.ts';
 import {windmillArchitecture} from './WindmillArchitecture.ts';
 import {windmillSailGeometry} from './WindmillSails.ts';
 import {islands,terrainHeight} from './WorldConfig.ts';
-import {buildHarborBoat} from './VesselModel.ts';
+import {buildHarborBoat,docksideVesselScale} from './VesselModel.ts';
 
 /** Authored maritime landmarks, merged by site; moving sails stay one draw each. */
 class Builder{
@@ -56,8 +56,8 @@ export class CoastalLandmarks{
   blockers.push(new T.Box3(new T.Vector3(wx-ex,y-h/2,wz-ez),new T.Vector3(wx+ex,y+h/2,wz+ez)));
  }
  private mooredBoat(site:CoastalLandmarkSite,x:number,z:number,scale:number,blockers:T.Box3[]){
-  const c=Math.cos(site.angle),s=Math.sin(site.angle);this.boats.push({x:site.x+x*c+z*s,z:site.z-x*s+z*c,angle:site.angle,scale});
-  this.solid(site,blockers,x,4,z,6*scale,10,22*scale);
+  const c=Math.cos(site.angle),s=Math.sin(site.angle);this.boats.push({x:site.x+x*c+z*s,z:site.z-x*s+z*c,angle:site.angle,scale:scale*docksideVesselScale});
+  this.solid(site,blockers,x,4,z,6*scale*docksideVesselScale,10,22*scale*docksideVesselScale);
  }
  private windmill(site:CoastalLandmarkSite,group:T.Group,b:Builder,material:T.MeshStandardMaterial,height:(x:number,z:number)=>number,blockers:T.Box3[]){
   if(site.island==='town'){

@@ -32,7 +32,7 @@ const words:Record<string,string>={
 '开始环岛挑战':'Start island challenge','返回港口开启环岛挑战':'Return to harbor to start','重新挑战':'Restart challenge','再次挑战':'Try again','航线完成，飞得漂亮。':'Route complete. Nicely flown.','这次航行，稍作休息。':'Take a break and try again.','飞近黄色箭头即可打卡，沿途欣赏群岛风景。':'Fly near each yellow arrow to check in and explore the islands.','从港湾起飞，沿海岸寻找灯塔。':'Take off from the harbor and follow the coast to the lighthouse.','从港湾起飞，游览全部主岛。':'Take off from the harbor and visit every main island.','风景会等你。':'The view can wait.','重新出发，也很好。':'Ready for another flight?','飞行与挑战计时已暂停。':'Flight and challenge timing are paused.','返回港口，重新开始这段航程。':'Return to harbor and start a new flight.',
 '建议空速':'Approach speed','距浪面':'Above waves','当前':'Current','下降率':'Descent rate','下降':'Descending','爬升':'Climbing','机翼接近水平':'Wings level','请放平机翼':'Level the wings','前方为水域':'Clear water ahead','留意岸线 / 障碍':'Watch shoreline / obstacles','机翼放平 · 收油 · 轻柔接水':'Wings level · Reduce throttle · Touch down gently','收油减速':'Reduce throttle to slow down','空速偏低 · 轻补油门':'Low airspeed · Add gentle throttle','准备水面进近':'Prepare for water landing','接水前':'Before touchdown','空速偏高':'Airspeed too high','下降过快':'Descending too fast',
 '靠泊':'Moor','离泊':'Cast off','已系泊':'Moored','栈桥':'jetty','按':'Press','关闭航图':'Close chart','飞行继续':'Flight continues','关闭':'Close','展开航图':'Open chart','展开 / 收起着水指导':'Toggle landing guide','展开':'Open','收起':'Hide','切换':'Switch','视线回正':'Recenter view','增加 / 降低油门':'Increase / decrease throttle','连续翻滚':'Continuous roll','空格':'Space','垂直筋斗':'Loop','殷麦曼转向':'Immelmann','机动翻滚':'Rolling','音效音量':'Sound effects','音乐音量':'Music volume','画质':'Quality','自动（推荐）':'Auto (recommended)','精致':'High','平衡':'Balanced','流畅':'Performance','驾驶与视角':'Flight and views','飞行偏好':'Preferences','让第一段飞行，轻松一点。':'Your first flight, made easier.',
-'起终点':'Start / finish','转向航门':'Turning gate','施耐德纪念赛 / 群岛竞速':'Schneider tribute / Archipelago race','出发航门':'Departure gate','灯塔外海终点':'Lighthouse finish','海上航门':'Sea gate','获胜':'wins','退赛':'Retired','名':'Place','绿灯同时起跑 · 首架到终点即结束':'Start together · First to finish wins','最后冲刺 · 对准终点航门':'Final sprint · Aim for the finish gate','下一航门':'Next gate','穿过起点后开始计时':'Cross the start gate to begin timing','首次完赛后解锁':'Unlock after your first finish','个人最佳幽灵':'Personal best ghost','结束比赛，继续游览':'Leave race and explore','重新比赛':'Restart race','本机最佳':'Personal best','起飞，前往计时起点':'Take off and fly to the start',
+'起终点':'Start / finish','转向航门':'Turning gate','施耐德纪念赛 / 群岛竞速':'Schneider tribute / Archipelago race','出发航门':'Departure gate','灯塔外海终点':'Lighthouse finish','海上航门':'Sea gate','获胜':'wins','退赛':'Retired','名':'Place','绿灯同时起跑 · 依次穿过全部航门':'Start together · Fly through every gate in order','冠军':'Winner','最后冲刺 · 对准终点航门':'Final sprint · Aim for the finish gate','下一航门':'Next gate','穿过起点后开始计时':'Cross the start gate to begin timing','首次完赛后解锁':'Unlock after your first finish','个人最佳幽灵':'Personal best ghost','结束比赛，继续游览':'Leave race and explore','重新比赛':'Restart race','本机最佳':'Personal best','起飞，前往计时起点':'Take off and fly to the start',
 '双浮筒':'Twin floats','同轴对转':'Contra-rotating propellers','竞速特技':'Racing / aerobatics','单翼':'Monoplane','双翼':'Biplane','慢速观光':'Leisurely sightseeing','灵活机动':'Agile handling',
 };
 Object.assign(words,{
@@ -52,6 +52,12 @@ Object.assign(words,{
  '岛屿与委托':'Islands and commissions','纪念涂装':'Souvenir liveries','最近的航程':'Recent flights','航行手册':'Pilot journal',
  '已完成':'Completed','接取委托':'Accept commission','取消委托':'Cancel commission','使用中':'Selected','已解锁':'Unlocked','未解锁':'Locked',
  '比赛完成！':'Race complete!','比赛中断':'Race interrupted','烟花为你绽放 · 可继续自由飞行':'Enjoy the fireworks · Keep flying freely',
+ '从花园酒店外海同时起飞，经松林岛、风车小镇和珊瑚群岛，在港口基地冲线。':'Start together off the Garden Hotel, round Pine Island, Windmill Town and the Coral Archipelago, then finish at the home harbor.',
+ '选择竞速机与难度':'Choose aircraft and difficulty','施耐德纪念赛':'Schneider tribute','道航门':'gates','首门中心高 160 米':'First gate at 160 m',
+ '练习':'Practice','标准':'Standard','专家':'Expert','同门':'Same gate','并列':'Tied','对比个人最佳':'vs personal best',
+ '分段成绩':'Sector times','离水用时':'Takeoff time','出段空速':'Exit airspeed','与该航段最快对手的用时差（秒）':'Seconds versus the fastest rival in this sector',
+ '航段':'Sector','用时':'Time','段差':'Δ s','出段':'Exit','长弧入口':'Sweeper entry','长弧弯心':'Sweeper apex','长弧出口':'Sweeper exit',
+ '连弯入口':'Chicane entry','换坡门':'Chicane changeover','冲刺出口':'Sprint exit','入弯':'Turn entry','西弯':'West turn','弯心':'Apex','出弯':'Turn exit',
  '淡青色线框 · 本机型最佳航迹':'Pale cyan wireframe · Personal best flight path','准备':'Ready','领先':'Ahead','落后':'Behind',
  '目标在正前方':'Target straight ahead','向左转向目标':'Turn left toward target','向右转向目标':'Turn right toward target','目标位于刻度标记处':'Target at compass marker','方位':'Bearing',
  '已返回港口，准备下一段航程':'Back at the harbor, ready for another flight','全岛游览已开始 · 跟随金色航环飞临各岛':'Archipelago tour started · Follow the golden gates to every island',
@@ -66,13 +72,15 @@ export function english(text:string){
  const trim=text.trim();
  if(trim.startsWith('按住 Shift 滑跑'))return 'Hold Shift to accelerate. At about ';
  if(trim.startsWith('km/h 时轻按 W'))return 'km/h, gently pitch up with W. Release W after lift-off to settle into level flight.';
+ const finishPlace=trim.match(/^第 (\d+) 名完赛$/);
+ if(finishPlace)return 'Finished · Place '+finishPlace[1];
  if(trim.startsWith('距浪面 '))return trim.replace(/距浪面 (.+) m，用 Ctrl 收油到建议空速。轻点 S，下降率控制在 (.+) m\/s 以内。/,'At $1 m above the waves, use Ctrl to reduce power into the approach speed band. Tap S to descend, keeping descent at or below $2 m/s.');
  if(/^最后 [0-9]+ m 松开 S/.test(trim))return trim.replace(/最后 (.+) m 松开 S，轻点 W。机翼保持水平，把下降率减至/,'At $1 m, release S and gently pitch up with W. Keep the wings level and reduce descent to ');
  if(/^[0-9.]+ m\/s 以下$/.test(trim))return trim.replace('m/s 以下','m/s or less');
  if(trim==='，让船体或浮筒轻触水面。')return ', letting the hull or floats touch gently.';
  if(trim.startsWith('着水后收油，保持直线减速。'))return 'After touchdown, reduce power and slow in a straight line. Approach from open water, ';
 
- if(trim.startsWith('珊瑚岛施耐德纪念赛'))return 'Coral Island Schneider tribute: choose an S.6, Gloster VI or M.67 in the racing hangar. Three aircraft launch together and race through the gates to the lighthouse finish. The first arrival ends the race. Recommended altitude: 150–300 m. Fireworks follow the finish.';
+ if(trim.startsWith('珊瑚岛施耐德纪念赛'))return 'Schneider tribute: choose an S.6, Gloster VI or MC.72 and pick an opponent difficulty. Launch off the Garden Hotel, pass every gate, then finish at the home harbor. Fireworks follow the finish.';
  if(trim.startsWith('适用于红翼'))return 'Recolors the painted surfaces of Red Wing One and MC.72. M5 retains its wooden hull and fabric wings.';
  if(trim.startsWith('记录保存在'))return 'Saved in this browser. Accept a commission at its departure jetty, then moor at the destination to deliver. Resetting, crashing or changing aircraft cancels an unfinished commission.';
  if(trim.startsWith('。保持机翼'))return ' Keep the wings level and gently pitch down. Keep descent below ' + (trim.match(/[0-9.]+/)?.[0]??'2') + ' m/s. ';

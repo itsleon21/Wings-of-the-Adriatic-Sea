@@ -16,3 +16,42 @@ dialog{width:min(740px,calc(100vw - 40px));padding:38px 44px;background:var(--pa
 @media(max-width:650px){.topbar{top:19px}.identity svg{width:23px}.identity b{font-size:9px;letter-spacing:.5px}.identity span{font-size:7px;letter-spacing:1px}.top-actions{gap:8px}.top-actions #map-toggle,.top-actions #sound{font-size:9px}.top-actions kbd{display:none}.top-actions .weather-selector{font-size:9px}.intro{left:7vw;top:19%;width:85vw}.intro h1{font-size:52px}.intro>p{font-size:11px}.intro-buttons{gap:17px}.primary{min-width:160px;padding:14px 18px;font-size:11px}.intro-aircraft>span{font-size:9px}.intro-meta{font-size:7px;gap:16px}.intro-footer{font-size:8px}.intro-footer span:first-child{display:none}.heading-system{width:min(410px,calc(100vw - 28px))}.compass-meta{gap:8px;font-size:7px}.compass-meta>span:last-child{font-size:7px;letter-spacing:0}.is-playing .top-actions{gap:5px;font-size:9px;padding:5px 9px}.is-playing .topbar{left:12px;right:12px}.camera-toggle{min-width:42px}.mission-panel{left:12px;top:150px;width:215px;padding:11px}.mission-panel h2{font-size:17px}.landing-assist{right:12px;top:150px;width:205px}.telemetry{left:12px;right:12px;bottom:87px;gap:14px;justify-content:flex-start;padding:12px 16px}.telemetry b{font-size:29px}.telemetry>div{min-width:53px}.telemetry i{height:33px}.telemetry .flight-status{max-width:85px;min-width:65px;font-size:9px}.telemetry small{font-size:8px}.guide-toggle{bottom:43px;right:12px}.landing-toggle{bottom:43px;right:138px}.bottom-hint{left:12px;bottom:10px;max-width:calc(100vw - 24px);font-size:8px}.chart{right:12px;width:min(calc(100vw - 24px),calc(100vh - 170px));padding:18px}.mooring-hint{bottom:205px;max-width:90vw;width:max-content;font-size:10px}.toast{bottom:210px;max-width:90vw;font-size:10px}.key-grid{grid-template-columns:1fr 1fr;font-size:9px}.key-grid kbd{font-size:8px;padding:2px 3px;margin:0 2px}dialog{padding:30px 23px;width:calc(100vw - 24px);max-height:90vh}dialog h2{font-size:25px}.pause-card{padding:30px}.island-preview-caption{left:12px;bottom:20px;padding:18px}.island-preview-caption h1{font-size:28px}}
 @media(max-height:600px){.intro{top:16%;width:560px}.intro h1{font-size:42px;line-height:1.06;margin-bottom:12px}.intro h1 br{display:none}.intro-index{margin-bottom:12px}.intro-aircraft{margin:13px 0}.intro>p{margin-bottom:10px}.intro-guide,.island-atlas{margin-top:7px}.intro-meta{display:none}.intro-footer{bottom:12px}.topbar{top:16px}.heading-system{top:8px;padding-top:6px}.is-playing .topbar{top:80px}.mission-panel,.landing-assist{top:143px}.mission-panel{width:230px}.mission-panel p{display:none}.mission-panel h2{margin:8px 0}.mission-bottom{margin-top:11px}.telemetry{min-height:80px;padding:10px 15px;bottom:53px}.telemetry b{font-size:26px}.bottom-hint{bottom:15px}.chart{width:min(420px,calc(100vh - 90px))}.guide-toggle,.landing-toggle{bottom:15px}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
+
+/* Uncoated chart paper beneath the transparent sea and bay cutouts. */
+#chart-canvas {
+ background:
+  repeating-linear-gradient(103deg,#70533308 0 1px,transparent 1px 4px),
+  repeating-linear-gradient(9deg,#fff9e53d 0 1px,transparent 1px 6px),
+  radial-gradient(ellipse at 45% 37%,#f4eacb 30%,#e5d2a7 100%);
+ box-shadow:inset 0 0 20px #7653332d;
+}
+
+#chart {
+ top: clamp(90px, 12vh, 140px);
+ right: clamp(12px, 2.2vw, 32px);
+ transform: scale(.83666);
+ transform-origin: top right;
+ box-sizing: border-box;
+ width: min(450px, 34vw, calc(88dvh - 160px));
+ padding: 12px;
+ background: #eee0bf;
+ color: #284243;
+ border: 1px solid #8c7152;
+ box-shadow: 0 12px 32px #07141c75;
+}
+#chart .chart-heading {margin: 0 0 9px; padding: 0 2px 8px; border-color: #81664b57;}
+#chart h2 {margin: 0 0 4px; color: #263f40; font: 600 23px/1.15 "Songti SC", serif; letter-spacing: .07em;}
+#chart .chart-heading span {font: 10px Georgia, serif; letter-spacing: .16em;}
+#chart-close {min-width: 34px; min-height: 34px; border: 1px solid #81664b65;}
+#chart-close:is(:hover,:focus-visible) {background: #d9c79f; color: #263f40;}
+#chart-canvas {display: block; margin: 0; border: 1px solid #ab90644f; box-sizing: border-box;}
+#chart footer {gap: 8px; margin-top: 9px; font-size: 11px; letter-spacing: 0;}
+#chart-caption {margin-left: auto; text-align: right;}
+.chart-legend, .chart-legend span {display: flex; align-items: center; gap: 5px;}
+.chart-legend {gap: 10px;}
+.chart-player {width: 8px; height: 10px; background: #a93529; clip-path: polygon(50% 0,100% 100%,50% 72%,0 100%);}
+.chart-traffic {width: 13px; border-top: 1px dashed #526c64;}
+#chart footer kbd {color: #324b48; border: 1px solid #81664b75; padding: 1px 4px;}
+@media (max-width: 760px) {
+ #chart {width: min(385px, calc(100vw - 24px), calc(100dvh - 175px)); top: 74px; padding: 9px;}
+}

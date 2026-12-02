@@ -1,7 +1,7 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';import * as T from 'three';
 import {sampleOceanWaves,oceanGridCoordinate,waveComponents,waveAmplitude} from '../src/world/OceanWaves.ts';
 import {Ocean} from '../src/world/Ocean.ts';import {World} from '../src/world/World.ts';import {islands,harborRunway} from '../src/world/WorldConfig.ts';
-import {prepareAircraftSurface,physicalAircraftMaterial} from '../src/rendering/AircraftSurface.ts';
+import {prepareAircraftMeshes,prepareAircraftSurface,physicalAircraftMaterial} from '../src/rendering/AircraftSurface.ts';
 test('swell is finite, bounded and its analytical normals agree with displaced geometry',()=>{
  for(const wind of[0,.25,.85,1])for(let i=0;i<60;i++){
   const x=i*13.7,z=-i*9.3,t=i*.17,w=sampleOceanWaves(x,z,t,wind),eps=.001;
@@ -39,6 +39,23 @@ test('lacquer has a smooth independent clearcoat while fabric and cavity shading
 test('imported steel and fabric become physical surfaces while keeping texture ownership and material flags',()=>{
  const texture=new T.Texture(),source=new T.MeshStandardMaterial({name:'M5 brushed alloy',map:texture,roughness:.4,metalness:.8,side:T.DoubleSide}),material=physicalAircraftMaterial(source) as T.MeshPhysicalMaterial;
  assert.ok(material instanceof T.MeshPhysicalMaterial);assert.equal(material.map,texture);assert.equal(material.side,T.DoubleSide);assert.ok('PHYSICAL' in material.defines);prepareAircraftSurface(material,false);assert.ok(material.anisotropy>0);assert.equal(material.clearcoat,0);assert.equal(physicalAircraftMaterial(material),material);source.dispose();material.dispose();texture.dispose();
+});
+
+test('shared aircraft material keeps baked contact on one fitting and neutral visibility on an unbaked sibling',()=>{
+ const source=new T.MeshStandardMaterial({name:'Satin metal fittings'}),root=new T.Group();
+ const shaded=new T.BoxGeometry(),open=new T.BoxGeometry();
+ const encoded=new Uint8Array(shaded.getAttribute('position').count*4).fill(128);
+ shaded.setAttribute('color',new T.Uint8BufferAttribute(encoded,4,true));
+ const first=new T.Mesh(shaded,source),second=new T.Mesh(open,source);
+ root.add(first,second);
+ const prepared=prepareAircraftMeshes(root,false,4);
+ assert.equal(prepared.size,1);
+ assert.equal(first.material,second.material);
+ assert.equal(first.material.userData.aircraftSurface,true);
+ assert.equal(shaded.hasAttribute('color'),false);
+ assert.equal(shaded.getAttribute('aircraftAO').getX(0),128/255);
+ assert.equal(open.getAttribute('aircraftAO').getX(0),1);
+ shaded.dispose();open.dispose();first.material.dispose();
 });
 
 test('spray and wake share daylight brightness instead of glowing at night',()=>{

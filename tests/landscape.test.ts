@@ -26,14 +26,33 @@ test('detailed waterfront follows dry low ground and new structures leave the en
  for(let k=0;k<islands.length;k++)for(let i=0;i<height;i++)for(const index of[i*width+k*height,i*width+(k+1)*height-1,k*height+i,(height-1)*width+k*height+i])assert.equal(data[index],0);
 });
 
-test('both aircraft retain normalized linear cavity visibility on every exported surface',()=>{
- for(const name of['aircraft','m5']){
-  const data=readFileSync(new URL(`../public/models/${name}.glb`,import.meta.url)),length=data.readUInt32LE(12),gltf=JSON.parse(data.toString('utf8',20,20+length)),binaryStart=28+length;let minimum=1,maximum=0;
+test('fleet meshes have neutral, normalized cavity visibility with both sheltered and exposed vertices',()=>{
+ const models=['aircraft','m5','mc72','race/s6','race/gloster6','race/m67','traffic/s56','traffic/fba17','traffic/parasol'];
+ for(const model of models){
+  const data=readFileSync(new URL(`../public/models/${model}.glb`,import.meta.url));
+  const length=data.readUInt32LE(12),gltf=JSON.parse(data.toString('utf8',20,20+length));
+  let sheltered=0,exposed=0,total=0;
   for(const mesh of gltf.meshes)for(const primitive of mesh.primitives){
-   const ao=gltf.accessors[primitive.attributes.COLOR_0];assert.ok(ao);assert.equal(ao.count,gltf.accessors[primitive.attributes.POSITION].count);assert.equal(ao.type,'VEC4');assert.equal(ao.componentType,5123);assert.equal(ao.normalized,true);
-   const view=gltf.bufferViews[ao.bufferView],start=binaryStart+(view.byteOffset??0)+(ao.byteOffset??0),stride=view.byteStride??8;
-   for(let i=0;i<ao.count;i++){const p=start+i*stride,r=data.readUInt16LE(p),g=data.readUInt16LE(p+2),b=data.readUInt16LE(p+4);assert.equal(r,g);assert.equal(r,b);const value=r/65535;minimum=Math.min(minimum,value);maximum=Math.max(maximum,value);}
+   const ao=gltf.accessors[primitive.attributes.COLOR_0];
+   assert.ok(ao,model);
+   assert.equal(ao.count,gltf.accessors[primitive.attributes.POSITION].count);
+   assert.equal(ao.type,'VEC4');
+   assert.equal(ao.normalized,true);
+   assert.ok([5121,5123].includes(ao.componentType),model);
+   const bytes=ao.componentType===5121?1:2,maximum=bytes===1?255:65535;
+   const view=gltf.bufferViews[ao.bufferView],start=28+length+(view.byteOffset??0)+(ao.byteOffset??0);
+   const stride=view.byteStride??4*bytes;
+   for(let i=0;i<ao.count;i++){
+    const p=start+i*stride,r=data.readUIntLE(p,bytes),visibility=r/maximum;
+    assert.equal(data.readUIntLE(p+bytes,bytes),r);
+    assert.equal(data.readUIntLE(p+2*bytes,bytes),r);
+    assert.equal(data.readUIntLE(p+3*bytes,bytes),maximum);
+    assert.ok(visibility>=.25,'contact regions must retain indirect light');
+    if(visibility<.70)sheltered++;
+    if(visibility>.97)exposed++;
+    total++;
+   }
   }
-  assert.ok(minimum>=.57&&minimum<.70);assert.equal(maximum,1);
+  assert.ok(sheltered/total>.03 && exposed/total>.03,`${model} needs measured contact and open-sky visibility`);
  }
 });

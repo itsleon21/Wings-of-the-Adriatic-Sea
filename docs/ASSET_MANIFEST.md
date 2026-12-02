@@ -127,7 +127,7 @@ MC.72沿用原始自制材质贴图，依据用户新照片重建体量、尾翼
 
 ## v0.27 原创资源
 
-IslandIdentity.ts生成六岛码头静物，五种材料合批，无外部模型或纹理。AircraftLivery.ts保留既有纹理明暗，仅改变红色漆面；奖励配色为原创。AudioManager.ts内分机型声音、钟声和汽笛由Web Audio合成。摄影直接导出游戏帧，手册使用现有系统字体与木质/纸张风格；日志本地保存，不连接外部服务。
+IslandIdentity.ts生成六岛码头静物，五种材料合批，无外部模型或纹理。AircraftLivery.ts保留既有纹理明暗，仅改变红色漆面；奖励配色为原创。AudioManager.ts 内分机型声音和钟声由 Web Audio 合成。港口船笛使用实录音效。摄影直接导出游戏帧，手册使用现有系统字体与木质/纸张风格；日志本地保存，不连接外部服务。
 
 ## v0.28
 
@@ -163,3 +163,10 @@ The public build uses the archival Nataligino recording documented above.
 - 红翼浮筒拉索连接点收回蒙皮，Blender 源文件、GLB、侧视图与 AO 同步重建。
 
 港口结构第二阶段：`HarborRelief.ts` 外侧坡地侵蚀为原创高度场；`build_environment.py` 新增真实窗洞、实体窗侧墙、闭合屋顶与檐梁椽头，重新生成 `environment.glb`、`environment.blend` 和腔体遮蔽。无新增第三方建筑资源。
+
+
+### 港口船笛
+
+- 文件 `public/audio/harbor-ship-horn.mp3`
+- 来源 [Ship Horn - Fog Horn - Cruise Ship Grand Princess](https://freesound.org/people/coalcon/sounds/636075/)，由 coalcon 于 2022 年录制，采用 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)。
+- 游戏使用 Freesound 发布的高清 MP3。播放时根据船型略调速度，并随距离和方位改变音量、滤波与声像。

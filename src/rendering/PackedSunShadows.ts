@@ -30,6 +30,13 @@ export class PackedSunShadows{
  setWeather(coverage:number,wind:number){this.coverage=coverage;this.wind=wind;}
  prepare(root:T.Object3D){this.aircraftDirty=true;this.nearFocus.set(Infinity,0,0);this.farFocus.set(Infinity,0,0);root.traverse(o=>{if(!(o instanceof T.Mesh))return;for(const m of Array.isArray(o.material)?o.material:[o.material]){
   if(!(m instanceof T.MeshStandardMaterial)||this.prepared.has(m))continue;this.prepared.add(m);const before=m.onBeforeCompile;
+  const cacheKey=m.customProgramCacheKey.bind(m);
+  const vesselSurface=m.userData.vesselSurface===true;
+  const airframe=m.userData.aircraftSurface===true;
+  if(vesselSurface||airframe){
+   const baseKey=cacheKey();
+   m.customProgramCacheKey=()=>baseKey+(airframe?'|airframe-shadow-v2':'|vessel-shadow-offset');
+  }
   m.onBeforeCompile=(shader,renderer)=>{before.call(m,shader,renderer);Object.assign(shader.uniforms,this.uniforms);
    shader.vertexShader='varying vec3 vPackedWorld;varying vec3 vPackedNormal;\n'+shader.vertexShader;
    shader.vertexShader=shader.vertexShader.replace('#include <defaultnormal_vertex>','#include <defaultnormal_vertex>\nvPackedNormal=inverseTransformDirection(normalize(transformedNormal),viewMatrix);');
@@ -70,21 +77,35 @@ gl_FragColor.rgb=mix(gl_FragColor.rgb,airColor*.72,airScatter);
 float packedRange=length(vPackedWorld-packedFocus);vec3 packedN=vPackedNormal*inversesqrt(max(dot(vPackedNormal,vPackedNormal),1e-8));
 float packedVisibility=1.;
 if(packedEnabled>.5){
- if(packedRange<45.)packedVisibility=softPackedShadow(packedSunNear,packedNearMatrix,vPackedWorld+packedN*.07,.0004);
+ if(packedRange<45.)packedVisibility=softPackedShadow(packedSunNear,packedNearMatrix,vPackedWorld+packedN*${vesselSurface?'.16':'.07'},.0004);
  else {
-  packedVisibility=softPackedShadow(packedSunFar,packedFarMatrix,vPackedWorld+packedN*.45,.001);
-  if(packedRange<64.)packedVisibility=mix(softPackedShadow(packedSunNear,packedNearMatrix,vPackedWorld+packedN*.07,.0004),packedVisibility,smoothstep(45.,64.,packedRange));
+  packedVisibility=softPackedShadow(packedSunFar,packedFarMatrix,vPackedWorld+packedN*${vesselSurface?'.62':'.45'},.001);
+  if(packedRange<64.)packedVisibility=mix(softPackedShadow(packedSunNear,packedNearMatrix,vPackedWorld+packedN*${vesselSurface?'.16':'.07'},.0004),packedVisibility,smoothstep(45.,64.,packedRange));
  }
 // The aircraft casts in a separate 28m grid (~14mm/texel), not the 140m island grid.
 if(packedAircraftEnabled>.5&&distance(vPackedWorld,packedAircraftFocus)<36.){
- float aircraftShade=softPackedShadow(packedAircraft,packedAircraftMatrix,vPackedWorld+packedN*.012,.00008);
+ ${airframe?`// A grazing foil covers several depths within one PCF footprint.
+ // Scale the receiver offset in metres with the dedicated shadow grid.
+ float texelMetres=28./packedShadowSize;
+ vec3 depthAxis=normalize(vec3(packedAircraftMatrix[0].z,packedAircraftMatrix[1].z,packedAircraftMatrix[2].z));
+ float facing=abs(dot(packedN,depthAxis));
+ float slope=min(2.4,sqrt(max(0.,1.-facing*facing))/max(.22,facing));
+ float receiverBias=(.005+texelMetres*slope)/199.5;
+ float aircraftShade=softPackedShadow(packedAircraft,packedAircraftMatrix,vPackedWorld+packedN*.009,receiverBias);`:
+ 'float aircraftShade=softPackedShadow(packedAircraft,packedAircraftMatrix,vPackedWorld+packedN*.012,.00008);'}
  packedVisibility=min(packedVisibility,aircraftShade);
 }
 }
 vec3 cloudLayers=texture2D(cloudShadowMap,(vPackedWorld.xz-vPackedWorld.y*cloudSun-cloudDrift)/22000.+.5).rgb;
 float cloudShade=cloudCover<.38?cloudLayers.r*cloudCover/.38:cloudCover<.62?mix(cloudLayers.r,cloudLayers.g,smoothstep(.38,.62,cloudCover)):mix(cloudLayers.g,cloudLayers.b,smoothstep(.62,.97,cloudCover));
 if(isnan(packedVisibility)||isinf(packedVisibility))packedVisibility=1.;
-packedVisibility=mix(1.,packedVisibility,packedEnabled*.94)*(1.-cloudShade*(.48+.20*airWarmth)*cloudEnabled);reflectedLight.directDiffuse*=packedVisibility;reflectedLight.directSpecular*=packedVisibility;`);
+packedVisibility=mix(1.,packedVisibility,packedEnabled*.94)*(1.-cloudShade*(.48+.20*airWarmth)*cloudEnabled);reflectedLight.directDiffuse*=packedVisibility;reflectedLight.directSpecular*=packedVisibility;
+${airframe?`#ifdef USE_CLEARCOAT
+ clearcoatSpecularDirect*=packedVisibility;
+#endif
+#ifdef USE_SHEEN
+ sheenSpecularDirect*=packedVisibility;
+#endif`:''}`);
   };m.needsUpdate=true;
  }});}
  setResolution(size:number){

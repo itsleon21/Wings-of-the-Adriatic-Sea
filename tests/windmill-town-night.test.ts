@@ -1,3 +1,4 @@
+import {offshoreVesselScale} from '../src/world/VesselModel.ts';
 import {test} from 'node:test';import assert from 'node:assert/strict';import * as T from 'three';
 import {islands,allLandforms,terrainHeight} from '../src/world/WorldConfig.ts';import {buildSettlementLayout} from '../src/world/SettlementLayout.ts';
 import {coastalLandmarkSites} from '../src/world/CoastalLandmarkSites.ts';
@@ -25,7 +26,7 @@ test('night-loaded vessels are docked, morning departures move, and dusk returns
  fleet.setNightness(0,7);fleet.update(61,water);assert.ok(mobile.some((o,i)=>o.position.distanceTo(before[i])>.1));
  const returning=new SeaTraffic();returning.update(120,water);const day=returning.root.children.slice(0,12).map(o=>o.position.clone());returning.setNightness(.5,18);returning.update(120.01,water);returning.root.children.slice(0,12).forEach((o,i)=>assert.ok(o.position.distanceTo(day[i])<2,'no dusk teleport'));
  for(let t=121;t<=5001;t+=10)returning.update(t,water);assert.ok(returning.root.children.slice(0,12).filter(o=>o.userData.nightMode==='moored').length>=11);
- assert.ok(Math.abs(mobile[0].scale.x-1.55*1.05*vesselIslandScale('harbor','town'))<1e-7);
+ assert.ok(Math.abs(mobile[0].scale.x-1.55*1.05*offshoreVesselScale*vesselIslandScale('harbor','town'))<1e-7);
 });
 test('night routing begins at the vessel and ends in a sheltered berth with hull clearance',()=>{
  const fleet=new SeaTraffic();

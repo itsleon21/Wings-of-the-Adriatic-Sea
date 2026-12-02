@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {allLandforms,covePoint} from '../world/WorldConfig.ts';
 import {coralFireSite} from '../world/CoralBonfire.ts';
-import {buildVessel} from '../world/VesselModel.ts';
+import {buildVessel,setVesselSailNightness} from '../world/VesselModel.ts';
 
 const cove=allLandforms.find(d=>d.id==='cove')!;
 const wreck=covePoint(cove,cove.x+430,cove.z-55);
@@ -43,6 +43,7 @@ export class AirPirateScene {
  update(time:number,boatVisible:boolean,wreckVisible:boolean,waterHeight:number,night:number){
   this.boat.visible=boatVisible;this.wreck.visible=wreckVisible;
   this.boat.position.y=waterHeight;this.boat.rotation.z=.025*Math.sin(time*1.5);
+  setVesselSailNightness(this.boat,night);
   this.lamps.color.setHex(0xffcc83).multiplyScalar(.6+night*2.7);
   this.wreck.position.y=.17+.18*Math.sin(time*.46);
  }

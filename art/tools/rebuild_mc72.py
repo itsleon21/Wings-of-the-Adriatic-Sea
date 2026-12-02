@@ -383,7 +383,7 @@ def compact(asset):
     for mesh in doc['meshes']:
         for p in mesh['primitives']:
             p['attributes']={k:copy_accessor(i) for k,i in p['attributes'].items()}
-            p['indices']=copy_accessor(p['indices'])
+            if 'indices' in p:p['indices']=copy_accessor(p['indices'])
     for image in doc['images']:
         image['bufferView']=copy_view(image['bufferView'])
     doc['accessors'],doc['bufferViews'],asset.data=new_accs,new_views,data

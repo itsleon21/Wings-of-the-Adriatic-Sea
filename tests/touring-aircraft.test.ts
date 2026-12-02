@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {Line3,Object3D,Vector3} from 'three';
+import {BoxGeometry,Group,Line3,Mesh,MeshStandardMaterial,Object3D,ShaderMaterial,Vector3} from 'three';
 import {readFileSync} from 'node:fs';
 import {TouringAircraft} from '../src/world/TouringAircraft.ts';
 import {mooringSites} from '../src/world/Moorings.ts';
@@ -42,7 +42,7 @@ test('each shuttle follows its scheduled ports and parks at the base before 19:0
  assert.deepEqual(visited.map(ports=>[...ports].sort()),[
   ['harbor','hotel'],['coral','harbor','pine'],['harbor','town'],
  ]);
- assert.ok(pineSeconds>=120&&pineSeconds<121);
+ assert.ok(pineSeconds>=30&&pineSeconds<31);
  assert.ok(planes.every((plane,index)=>plane.position.equals(berths[index])));
  traffic.update(10,23);
  assert.ok(planes.every((plane,index)=>plane.position.equals(berths[index])));
@@ -77,12 +77,55 @@ test('NPC aircraft detail is prewarmed and stays stable around the viewing thres
  view(0);
  assert.equal(distantModel.visible,true);
  traffic.endWarmup();
- view(200);
+ view(310);
  assert.equal(closeModel.visible,true);
- view(240);
+ view(350);
  assert.equal(closeModel.visible,true);
- view(275);
+ view(425);
  assert.equal(distantModel.visible,true);
- view(240);
+ view(350);
  assert.equal(distantModel.visible,true);
+});
+
+test('touring rotor uses one shaft rotation, keeps its hub and wooden fittings, and blends at high RPM',()=>{
+ const traffic=new TouringAircraft(),plane=traffic.root.children[0],scene=new Group();
+ const wood=new MeshStandardMaterial({name:'Spruce and laminated propeller'});
+ const fixedFitting=new Mesh(new BoxGeometry(),wood);
+ scene.add(fixedFitting);
+ const makeRotor=(name:string)=>{
+  const shaft=new Group();shaft.name=name;
+  const blades=new Mesh(new BoxGeometry(),wood);blades.name=name+'_1';
+  const hub=new Mesh(new BoxGeometry(),new MeshStandardMaterial());hub.name=name+'_2';
+  shaft.add(blades,hub);scene.add(shaft);
+  return {shaft,blades,hub};
+ };
+ const near=makeRotor('PropellerNear'),far=makeRotor('PropellerFar');
+ const fixture=traffic as unknown as {planes:unknown[];installModel(plane:unknown,scene:Group):void};
+ fixture.installModel(fixture.planes[0],scene);
+ const disc=near.shaft.getObjectByName('Propeller sweep') as Mesh<BoxGeometry,ShaderMaterial>;
+ assert.ok(disc);
+ traffic.view(plane.position);
+ assert.equal(near.blades.visible,true);
+ assert.equal(near.blades.material.opacity,1);
+ assert.equal(disc.visible,false);
+
+ traffic.update(1/120,8);
+ const position=plane.position.clone();
+ traffic.update(0,8);
+ assert.ok(plane.position.equals(position));
+ traffic.view(plane.position);
+ assert.ok(near.shaft.rotation.z!==0);
+ assert.equal(near.shaft.rotation.z,far.shaft.rotation.z);
+ assert.equal(near.blades.rotation.z,0);
+ assert.equal(near.hub.rotation.z,0);
+ assert.equal(near.hub.visible,true);
+ assert.equal(fixedFitting.material.opacity,1);
+ assert.equal(fixedFitting.material.transparent,false);
+ assert.equal(disc.visible,true);
+ assert.ok(disc.material.uniforms.amount.value>.2);
+ assert.ok(near.blades.material.opacity<.05);
+ traffic.view(plane.position.clone().add(new Vector3(700,0,0)));
+ assert.equal(near.shaft.visible,false);
+ assert.equal(far.shaft.visible,true);
+ assert.ok(far.shaft.getObjectByName('Propeller sweep')!.visible);
 });

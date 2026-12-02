@@ -1,3 +1,5 @@
+import {aircraftReflectionStrength} from '../rendering/AircraftSurface.ts';
+import {TrafficWake} from './TrafficWake.ts';
 import {TouringAircraft} from './TouringAircraft.ts';
 import {buildLighthouseTrail,lighthouseTrail,lighthouseTrailClearance,lighthouseCottageOffset} from './LighthouseTrail.ts';
 import {addNorthernHinterland,addNorthCoastDetails} from './NorthCoastDetails.ts';
@@ -11,7 +13,7 @@ import {GardenHotel} from './GardenHotel.ts';
 import {TownHarborLights} from './TownHarborLights.ts';
 import {inTownHarborApproach} from './IslandDetails.ts';
 import {IslandIdentity} from './IslandIdentity.ts';
-import {buildHarborBoat} from './VesselModel.ts';
+import {offshoreVesselScale,setVesselPose} from './VesselModel.ts';
 import {distantIslandGeometry} from './SmallIslands.ts';
 import {SeaTraffic} from './SeaTraffic.ts';
 import * as T from 'three';
@@ -38,10 +40,30 @@ import {harborGroundCover,townGroundCover} from './HarborRelief.ts';
 import {HarborWindsock} from './HarborWindsock.ts';
 export class World {
  get hotelFerry(){return this.traffic.root.getObjectByName('harbor ↔ hotel / ferry');}
+ nearbyHarborHorn(position:T.Vector3){
+  let nearest:T.Object3D|undefined,best=650**2;
+  for(const boat of [...this.traffic.root.children,...this.boats]){
+   if(!boat.visible||boat.userData.vesselKind==='sailing')continue;
+   const distance=boat.position.distanceToSquared(position);
+   if(distance>=best)continue;
+   if(!mooringSites.some(site=>site.id!=='cove'&&Math.hypot(boat.position.x-site.x,boat.position.z-site.z)<460))continue;
+   nearest=boat;best=distance;
+  }
+  let source=nearest&&{position:nearest.position,ferry:nearest.userData.vesselKind==='ferry'};
+  for(const berth of this.hotel.activeVisitorBerths){
+   const distance=berth.distanceToSquared(position);
+   if(distance<best){best=distance;source={position:berth,ferry:false};}
+  }
+  return source;
+ }
  get touringAircraftOnChart(){return this.touring.chart;}
  get escortBoat(){return this.touring.escortBoat;}
+ setAircraftLight(night:number,celestialLight:number,rain:number){
+  this.touring.skySpecular.value=aircraftReflectionStrength(night,celestialLight,rain);
+  this.hotel.mooredAircraft.setNightness(night,celestialLight,rain);
+ }
  private landmarks:CoastalLandmarks;private camp=new CoveCamp();private coralFire=new CoralBonfire();private hotel:GardenHotel;private townHarborLights=new TownHarborLights();private traffic:SeaTraffic;private touring=new TouringAircraft();private outpostWindows:T.MeshStandardMaterial[]=[];readonly moorings:Moorings;private churches:Church[]=[];private beacon=new LighthouseBeacon();
- readonly root=new T.Group(); readonly ocean=new Ocean();private waterInteraction=new WaterInteraction(this.ocean);
+ readonly root=new T.Group(); readonly ocean=new Ocean();private trafficWake=new TrafficWake(this.ocean);private waterInteraction=new WaterInteraction(this.ocean);
  private settlements:SettlementRenderer[]=[];private coastalDetail:CoastalDetail;private birds=new Seabirds();
  private updateCanopy?:(position:T.Vector3)=>void;
  private layouts=new Map(islands.map(d=>[d.id,buildSettlementLayout(d)]));
@@ -50,9 +72,10 @@ export class World {
  private lighthouseJetty=mooringSites.find(m=>m.id==='lighthouse')!;
  private lighthousePath=lighthouseTrail(this.lighthouseIsland,this.lighthouseJetty);
  private occupied=(x:number,z:number,padding=0)=>inCoralClearing(x,z,padding)||lighthouseTrailClearance(this.lighthouseIsland,this.lighthousePath,x,z,padding)||coastalLandmarkOccupied(x,z,padding)||[...this.layouts.values()].some(layout=>layoutOccupied(layout,x,z,padding))||this.churchSites.some(p=>Math.hypot(x-p.x,z-p.z)<36+padding);
- private channelMarkers:T.Mesh[]=[];private rocks:T.InstancedMesh[]=[];private boats:T.Mesh[]=[];assetStatus='程序场景';
- private boatClock=0;private boatDayOffset=0;
- private sailingBoat?:T.Mesh;private sailingBounds=new T.Box3();
+ private channelMarkers:T.Mesh[]=[];private rocks:T.InstancedMesh[]=[];private boats:T.Group[]=[];assetStatus='程序场景';
+ private boatClock?:number;private boatDayOffset=0;
+ private trafficHour=12;
+ private sailingBoat?:T.Group;private sailingBounds=new T.Box3();private sailingLocalBounds=new T.Box3();
  private landingGrid=new Map<string,T.Box3[]>();private landingGridTime=-Infinity;private landingBlockCount=-1;
  private collisionDirection=new T.Vector3();private collisionPoint=new T.Vector3();private collisionRay=new T.Ray();
  private blockers:T.Box3[]=[]; private time=0;
@@ -61,8 +84,8 @@ export class World {
  constructor(raceIslands:readonly IslandDefinition[]=[]){
   this.traffic=new SeaTraffic(raceIslands.length>0);
   this.traffic.addRaceSpectators(raceIslands);
-  this.landmarks=new CoastalLandmarks(this.blockers);this.root.add(this.landmarks.root);this.hotel=new GardenHotel(this.blockers);this.root.add(this.hotel.root,this.camp.root,this.coralFire.root);
-  this.root.add(this.ocean.mesh,this.waterInteraction.root,this.traffic.root,this.touring.root);this.blockers.push(...this.traffic.bounds);
+  this.landmarks=new CoastalLandmarks(this.blockers);this.root.add(this.landmarks.root);this.hotel=new GardenHotel(this.blockers);this.traffic.reserveBerths(this.hotel.visitorBerths);this.root.add(this.hotel.root,this.camp.root,this.coralFire.root);
+  this.root.add(this.ocean.mesh,this.trafficWake.mesh,this.waterInteraction.root,this.traffic.root,this.touring.root);this.blockers.push(...this.traffic.bounds);
   this.root.add(this.windsock.root);
   for(const d of islands){this.terrain(d);this.vegetation(d);if(d.id==='harbor'||d.id==='town')this.settlement(d);if(d.id==='lighthouse')this.lighthouse(d);}
   const pine=islands.find(d=>d.id==='pine')!;
@@ -80,7 +103,16 @@ export class World {
   const stream=new T.Mesh(streamBed,new T.MeshStandardMaterial({color:0x50968b,roughness:.30,metalness:.12}));stream.name='Pine Island / mountain stream';stream.receiveShadow=true;this.root.add(stream);
   this.terrain(northCoast);addNorthernHinterland(this.root);addNorthCoastDetails(this.root);
   addOutpostIslands(this.root,this.blockers);addMediterraneanPlants(this.root,this.occupied,update=>this.updateCanopy=update);this.arch();this.buoys();this.distantIslands();addIslandDetails(this.root,this.blockers,this.occupied);this.coastalDetail=new CoastalDetail(this.blockers,this.occupied);this.root.add(this.coastalDetail.root,this.birds.mesh);
-  const boat=buildHarborBoat(2);const offshore=harborPoint(islands[0],islands[0].x-700,islands[0].z+1000);boat.position.set(offshore.x,0,offshore.z);boat.name='Harbor / offshore fishing boat';boat.scale.setScalar(.60*1.05);this.root.add(boat);this.boats.push(boat);this.sailingBoat=boat;this.blockers.push(this.sailingBounds);this.updateSailingBoat();this.moorings=new Moorings(this.blockers);this.blockers.push(...this.townHarborLights.bounds);this.ocean.setHarborLights(this.townHarborLights.waterLights,this.moorings.waterLights);this.root.add(this.townHarborLights.root,this.moorings.root,this.beacon.root,new IslandIdentity().root);this.root.traverse(o=>{if(o instanceof T.Mesh&&o.userData.nightWindow)this.outpostWindows.push(o.material as T.MeshStandardMaterial);});
+  const boat=this.traffic.buildOffshoreFishingBoat();
+  boat.name='Harbor / offshore fishing boat';
+  boat.userData.waterline=0;
+  this.sailingLocalBounds.setFromObject(boat);
+  boat.scale.setScalar(1.05*offshoreVesselScale);
+  this.root.add(boat);this.boats.push(boat);this.sailingBoat=boat;
+  this.blockers.push(this.sailingBounds);this.updateSailingBoat();
+  const townPier=mooringSites.find(site=>site.id==='town')!;
+  this.ocean.setTownPier(townPier.shoreX,townPier.shoreZ,townPier.dx,townPier.dz,townPier.length);
+  this.moorings=new Moorings(this.blockers);this.blockers.push(...this.townHarborLights.bounds);this.ocean.setHarborLights(this.townHarborLights.waterLights,this.moorings.waterLights);this.root.add(this.townHarborLights.root,this.moorings.root,this.beacon.root,new IslandIdentity().root);this.root.traverse(o=>{if(o instanceof T.Mesh&&o.userData.nightWindow)this.outpostWindows.push(o.material as T.MeshStandardMaterial);});
 
  }
  private terrain(d:IslandDefinition){
@@ -141,7 +173,10 @@ export class World {
  private buoys(){const d=islands[0];for(let i=0;i<8;i++){const {x,z}=harborPoint(d,d.x+i*54,d.z+610);this.channelMarkers.push(this.mesh(new T.ConeGeometry(1.8,3.5,8),i%2?0xd6bb69:0xb44e36,x,1.5,z));}}
  private distantIslands(){const rng=random(8921);for(let i=0;i<12;i++){let x=0,z=0;while(Math.hypot(x,z)<8500){x=(rng()-.5)*28000;z=(rng()-.5)*28000;}const m=this.mesh(distantIslandGeometry(8921+i*67),0x71928b,x,-25,z);m.scale.set(240+rng()*400,45+rng()*55,180+rng()*240);m.rotation.y=rng()*Math.PI;}}
  async loadAssets(){
-  const excursionAssets=this.touring.load().catch(error=>console.error("Touring aircraft assets",error));
+  const aircraftAssets=Promise.all([
+   this.touring.load().catch(error=>console.error("Touring aircraft assets",error)),
+   this.hotel.mooredAircraft.load(),
+  ]);
   try{const kit=await loadEnvironmentKit(),material=new T.MeshStandardMaterial({vertexColors:true,roughness:.88});
    const buildings=material.clone();
    buildings.name='Limestone, plaster, joinery and terracotta';
@@ -149,11 +184,10 @@ export class World {
    for(const settlement of this.settlements)settlement.loadKit(kit,buildings);
    const rock=kit.get('CoastalRock');if(rock)for(const mesh of this.rocks){mesh.geometry=rock;const stone=material.clone();stone.userData.coastalRock=true;mesh.material=stone;mesh.computeBoundingSphere();}
 
-   const boat=kit.get('FishingBoat');if(boat)for(const mesh of this.boats){mesh.geometry=boat;mesh.material=material;mesh.scale.setScalar(1.05);mesh.position.y=.4;mesh.userData.waterline=.4;}
    const warehouse=kit.get('Warehouse');if(warehouse)for(const d of islands.slice(0,2))for(const side of [-1,1]){const p=waterfrontPoint(d,side<0?-2.80:-.34,40),x=p.x,z=p.z,h=terrainHeight(d,x,z),mesh=new T.Mesh(warehouse,buildings);mesh.position.set(x,h,z);mesh.rotation.y=Math.atan2(-p.nx,-p.nz);mesh.castShadow=mesh.receiveShadow=true;this.root.add(mesh);this.blockers.push(new T.Box3(new T.Vector3(x-13,h,z-8),new T.Vector3(x+13,h+15,z+8)));}
    this.assetStatus='石灰岩海岸 · 曲线港镇 · Blender 模块';
   }catch{this.assetStatus='程序场景（精细资产未加载）';}
-  await excursionAssets;
+  await aircraftAssets;
  }
  streetView(id:string,churchView=false){if(churchView){const church=this.churches.find(c=>c.root.name.startsWith(id+' /'));if(church){const root=church.root;return{position:new T.Vector3(-42,25,65).applyQuaternion(root.quaternion).add(root.position),target:root.position.clone().add(new T.Vector3(0,15,0))};}}const p=this.layouts.get(id)?.houses.find(p=>p.district==='waterfront'&&p.kind==='HouseArcade')??this.layouts.get(id)?.houses.find(p=>p.district==='waterfront');if(!p)return;
   const c=Math.cos(p.angle),s=Math.sin(p.angle),dx=-18,dz=p.depth*.53+27;
@@ -161,28 +195,42 @@ export class World {
  }
  private updateSailingBoat(){
   const boat=this.sailingBoat;if(!boat)return;
-  const dt=Math.max(0,this.time-this.boatClock);this.boatClock=this.time;
-  const overnight=this.traffic.nightPosition(boat,dt,4,this.time<1);
+  const previous=this.boatClock,dt=previous===undefined?0:this.time-previous;
+  if(previous!==undefined&&dt===0)return;
+  const spawn=previous===undefined||dt<0;
+  if(spawn)this.boatDayOffset=0;
+  this.boatClock=this.time;
+  const turnTime=spawn?undefined:dt;
+  const initialNight=this.time<1;
+  const overnight=this.traffic.nightPosition(boat,turnTime??0,4,spawn||initialNight);
+  let point,bearing;
   if(overnight){
-   this.boatDayOffset-=dt;
-   boat.position.x=overnight.point.x;boat.position.z=overnight.point.z;
-   boat.rotation.y=Math.atan2(-overnight.heading.x,-overnight.heading.z);
+   this.boatDayOffset-=turnTime??0;
+   point=overnight.point;
+   bearing=Math.atan2(-overnight.heading.x,-overnight.heading.z);
   }else{
    const a=(this.time+this.boatDayOffset)*.019;
-   boat.position.x=islands[0].x-1000-Math.sin(a)*85;boat.position.z=islands[0].z-700+Math.cos(a)*130;
-   boat.rotation.y=Math.atan2(Math.sin(a)*130,-Math.cos(a)*85)-Math.PI/2;
+   point=new T.Vector3(islands[0].x-1000-Math.sin(a)*85,0,islands[0].z-700+Math.cos(a)*130);
+   if(!spawn){
+    const previous=boat.position.clone().setY(0);
+    point.sub(previous).clampLength(0,4*dt).add(previous);
+   }
+   bearing=Math.atan2(Math.cos(a)*85,Math.sin(a)*130);
   }
-  this.sailingBounds.min.set(boat.position.x-5,-2.1,boat.position.z-9);this.sailingBounds.max.set(boat.position.x+5,9,boat.position.z+9);
+  setVesselPose(boat,point,this.waterSurface(point.x,point.z),bearing,overnight&&initialNight?undefined:turnTime);
+  boat.updateWorldMatrix(true,false);
+  this.sailingBounds.copy(this.sailingLocalBounds).applyMatrix4(boat.matrixWorld);
  }
 
  get surfaceOccluders(){return [...this.layouts.values()].flatMap(layout=>layout.houses);}
  get nightLampSites(){return this.settlements.flatMap(s=>s.nightLampSites);}
  get lightStatus(){return this.settlements.map(s=>s.lightStatus);}
+ private readonly waterSurface=(x:number,z:number)=>this.ocean.surfaceAt(x,z);
  private readonly touringWaveHeight=(x:number,z:number)=>this.ocean.heightAt(x,z);
- setTimeOfDay(dt:number,nightness:number,hour=12,humidity=.25){this.touring.update(dt,hour,this.touringWaveHeight);this.camp.setNightness(nightness,dt);this.coralFire.update(nightness,dt);this.hotel.setNightness(nightness,dt,hour,humidity);this.waterInteraction.setNightness(nightness);this.townHarborLights.setNightness(nightness);this.traffic.setNightness(nightness,hour);for(const material of this.outpostWindows){material.emissiveIntensity=T.MathUtils.smoothstep(nightness,.25,.8)*1.4;}for(const settlement of this.settlements)settlement.setNightness(nightness);this.beacon.update(dt,nightness,humidity);this.ocean.setBeacon(this.beacon.root.position,this.beacon.beamDirection,T.MathUtils.smoothstep(nightness,.15,.75));this.moorings.setNightness(nightness);for(const church of this.churches)church.setNightness(nightness);}
+ setTimeOfDay(dt:number,nightness:number,hour=12,humidity=.25){this.trafficHour=hour;this.camp.setNightness(nightness,dt);this.coralFire.update(nightness,dt);this.hotel.setNightness(nightness,dt,hour,humidity);this.waterInteraction.setNightness(nightness);this.townHarborLights.setNightness(nightness);this.traffic.setNightness(nightness,hour);for(const material of this.outpostWindows){material.emissiveIntensity=T.MathUtils.smoothstep(nightness,.25,.8)*1.4;}for(const settlement of this.settlements)settlement.setNightness(nightness);this.beacon.update(dt,nightness,humidity);this.ocean.setBeacon(this.beacon.root.position,this.beacon.beamDirection,T.MathUtils.smoothstep(nightness,.15,.75));this.moorings.setNightness(nightness);for(const church of this.churches)church.setNightness(nightness);}
  warmBuildingLOD(detail:boolean){this.touring.warmLOD(detail);this.landmarks.warmView();for(const settlement of this.settlements)settlement.warmLOD(detail);}
  endBuildingWarmup(){this.touring.endWarmup();for(const settlement of this.settlements)settlement.endWarmup();}
- updateView(position:T.Vector3,fov=58){this.touring.view(position);this.moorings.updateView(position);this.townHarborLights.updateView(position,this.moorings.waterLights);this.landmarks.updateView(position);this.coastalDetail.updateView(position);this.updateCanopy?.(position);const projectionScale=Math.tan(Math.PI*58/360)/Math.tan(Math.PI*fov/360);for(const settlement of this.settlements)settlement.updateLOD(position,projectionScale);}
+ updateView(position:T.Vector3,fov=58){this.hotel.mooredAircraft.updateDetail(position);this.touring.view(position);this.moorings.updateView(position);this.townHarborLights.updateView(position,this.moorings.waterLights);this.landmarks.updateView(position);this.coastalDetail.updateView(position);this.updateCanopy?.(position);const projectionScale=Math.tan(Math.PI*58/360)/Math.tan(Math.PI*fov/360);for(const settlement of this.settlements)settlement.updateLOD(position,projectionScale);}
  heightAt(x:number,z:number){let h=-20;for(const d of allLandforms)h=Math.max(h,terrainSurfaceHeight(d,x,z));return h;}
  collides(from:T.Vector3,to:T.Vector3){
   const distance=from.distanceTo(to),samples=Math.max(1,Math.ceil(distance/3));
@@ -214,5 +262,19 @@ export class World {
  }
  clearWake(){this.waterInteraction.reset();}
  resetWater(){this.time=0;this.ocean.update(0);this.waterInteraction.reset();}
- update(dt:number,position:T.Vector3,heading:number,speed:number,onWater:boolean,simulationTime?:number,impact=0,aircraft='redwing',motion?:WaterMotion){this.birds.update(dt);this.time=simulationTime??this.time+dt;for(const settlement of this.settlements)settlement.updateTime(this.time);this.landmarks.update(this.time,.35,(x,z)=>this.ocean.surfaceAt(x,z));this.ocean.update(this.time);this.traffic.update(this.time,(x,z)=>this.ocean.surfaceAt(x,z),{position,speed,onWater});this.updateSailingBoat();this.waterInteraction.update(dt,position,heading,speed,onWater,impact,aircraft,motion);for(const boat of this.boats){const water=this.ocean.surfaceAt(boat.position.x,boat.position.z);boat.position.y=(boat.userData.waterline??1.2)+water.height;boat.rotation.x=Math.atan(water.dz)*.65;boat.rotation.z=-Math.atan(water.dx)*.65;}for(const marker of this.channelMarkers)marker.position.y=1.5+this.ocean.heightAt(marker.position.x,marker.position.z);}
+ update(dt:number,position:T.Vector3,heading:number,speed:number,onWater:boolean,sceneTime?:number,impact=0,aircraft='redwing',motion?:WaterMotion){
+  this.birds.update(dt);
+  const previousTime=this.time,nextTime=sceneTime??previousTime+dt;
+  // Pausing clears the render interpolation accumulator and can repeat the last fixed step.
+  this.time=nextTime<previousTime-1/60-1e-8?nextTime:Math.max(previousTime,nextTime);
+  this.ocean.update(this.time);
+  for(const settlement of this.settlements)settlement.updateTime(this.time);
+  this.landmarks.update(this.time,.35,this.waterSurface);
+  this.traffic.update(this.time,this.waterSurface,{position,speed,onWater});
+  this.updateSailingBoat();
+  this.touring.update(Math.max(0,this.time-previousTime),this.trafficHour,this.touringWaveHeight,dt);
+  this.trafficWake.update(this.time,position,[this.traffic.root.children,this.touring.root.children,this.boats]);
+  this.waterInteraction.update(dt,position,heading,speed,onWater,impact,aircraft,motion);
+  for(const marker of this.channelMarkers)marker.position.y=1.5+this.ocean.heightAt(marker.position.x,marker.position.z);
+ }
 }

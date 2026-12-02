@@ -2,7 +2,9 @@ import {RaceControls} from '../src/race/RaceControls.ts';
 import {RaceGhost} from '../src/race/RaceGhost.ts';
 import {test} from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import * as T from 'three';
 import {RaceManager,RaceInvitation,raceCourse,raceLaunch,raceHeading} from '../src/race/RaceManager.ts';
-import {RaceFireworks} from '../src/race/RaceVisual.ts';import {raceAircraftCatalog} from '../src/race/RaceAircraft.ts';import {aircraftCatalog,isAircraftId,resolveAircraftId} from '../src/aircraft/AircraftCatalog.ts';import {allLandforms,terrainHeight} from '../src/world/WorldConfig.ts';import {FlightController,neutralInput} from '../src/aircraft/FlightController.ts';import {sampleOceanWaves} from '../src/world/OceanWaves.ts';
+import {raceGateSamples,raceLine} from '../src/race/RaceCourse.ts';
+import {RaceFireworks} from '../src/race/RaceVisual.ts';import {getRaceAircraft,raceAircraftCatalog,retiredM67} from '../src/race/RaceAircraft.ts';import {aircraftCatalog,getAircraft,isAircraftId,resolveAircraftId} from '../src/aircraft/AircraftCatalog.ts';import {allLandforms,terrainHeight} from '../src/world/WorldConfig.ts';import {FlightController,neutralInput} from '../src/aircraft/FlightController.ts';import {sampleOceanWaves} from '../src/world/OceanWaves.ts';
+const referenceModels=[...raceAircraftCatalog.filter(a=>a.id!=='mc72'),retiredM67];
 const cross=(race:RaceManager,index:number,dt=.1)=>{const c=raceCourse[index];return race.update(dt,c.position.clone().addScaledVector(c.normal,-300),c.position.clone().addScaledVector(c.normal,300));};
 test('coral jetty invitation triggers once on approach, declines quietly and rearms only after leaving',()=>{const i=new RaceInvitation();assert.equal(i.update(200,0),false);assert.equal(i.update(40,120),false);assert.equal(i.update(100,40),true);assert.equal(i.update(20,0),false);i.update(400,0);assert.equal(i.update(50,0),true);const returning=new RaceInvitation(true);assert.equal(returning.update(0,0),false);returning.update(400,0);assert.equal(returning.update(20,0),true);});
 test('simultaneous start, ordered point-to-point gates, finish and clean retries',()=>{
@@ -10,30 +12,42 @@ test('simultaneous start, ordered point-to-point gates, finish and clean retries
  for(let i=0;i<raceCourse.length;i++)assert.equal(cross(r,i),true);assert.equal(r.state,'COMPLETED');assert.equal(r.index,raceCourse.length-1);assert.equal(r.lap,1);assert.equal(r.sectors.length,raceCourse.length);const elapsed=r.elapsed;r.update(100,new T.Vector3(),new T.Vector3());assert.equal(r.elapsed,elapsed);r.reset();assert.equal(r.state,'COUNTDOWN');assert.equal(r.elapsed,0);r.fail();assert.equal(cross(r,0),false);
 });
 test('hotel-to-harbour race gates face the incoming flight path and clear terrain inside the chart',()=>{
- assert.deepEqual(raceCourse.map(g=>g.islandId),['hotel','pine','town','coral','harbor']);
- const route=[raceLaunch,...raceCourse.map(g=>g.position)];
- for(let leg=1;leg<route.length;leg++){
-  const start=route[leg-1],end=route[leg];
-  assert.ok(end.clone().sub(start).normalize().dot(raceCourse[leg-1].normal) > .999999);
-  for(let sample=0;sample<=100;sample++){
-   const p=start.clone().lerp(end,sample/100);
-   assert.ok(Math.abs(p.x)<5750&&Math.abs(p.z)<5750,'inside map');
-   // Departure starts on water and climbs through the first sector.
-   for(const island of allLandforms)assert.ok(terrainHeight(island,p.x,p.z)+10<p.y||leg===1&&terrainHeight(island,p.x,p.z)<-3,'terrain clearance '+island.id);
-  }
+ assert.deepEqual([...new Set(raceCourse.map(g=>g.islandId))],['hotel','pine','town','coral','harbor']);
+ assert.equal(raceCourse.length,5);
+ assert.ok(raceLine.at(-1)!.distance>24000);
+ for(const [index,gate] of raceCourse.entries()){
+  const station=raceGateSamples[index],before=raceLine[station-1].position,end=raceLine[station].position;
+  assert.ok(end.distanceTo(gate.position)<1e-6);
+  assert.ok(end.clone().sub(before).setY(0).normalize().dot(gate.normal)>.995,gate.name);
+ }
+ for(const {position:p,distance} of raceLine){
+  assert.ok(Math.abs(p.x)<5750&&Math.abs(p.z)<5750,'inside map');
+  for(const island of allLandforms)assert.ok(terrainHeight(island,p.x,p.z)+10<p.y||distance<1150&&terrainHeight(island,p.x,p.z)<-3,'terrain clearance '+island.id);
  }
 });
-test('dedicated racing catalog does not leak into free exploration selection',()=>{assert.equal(aircraftCatalog.length,3);assert.equal(raceAircraftCatalog.length,3);for(const a of raceAircraftCatalog){assert.equal(isAircraftId(a.id),false);assert.equal(resolveAircraftId('?aircraft='+a.id,null),'redwing');assert.equal(a.tuning.aerobatics,true);}assert.equal(new Set(raceAircraftCatalog.map(a=>a.tuning.turnRate)).size,3);});
+test('the racing roster shares MC.72 with the harbor fleet and has dedicated flight tuning',()=>{
+ assert.deepEqual(raceAircraftCatalog.map(aircraft=>aircraft.id),['s6','gloster6','mc72']);
+ assert.equal(aircraftCatalog.length,3);
+ assert.equal(isAircraftId('mc72'),true);
+ assert.equal(resolveAircraftId('?aircraft=mc72',null),'mc72');
+ assert.equal(getAircraft('mc72').tuning.raceHandling,undefined);
+ assert.ok(getRaceAircraft('mc72').tuning.raceHandling);
+ assert.equal(getRaceAircraft('m67').id,'s6');
+ for(const aircraft of raceAircraftCatalog){
+  assert.equal(aircraft.tuning.aerobatics,true);
+  if(aircraft.id!=='mc72')assert.equal(resolveAircraftId('?aircraft='+aircraft.id,null),'redwing');
+ }
+});
 test('all three racers physically take off on the moving sea and reset at their own float waterline',()=>{
  for(const a of raceAircraftCatalog){const f=new FlightController(false,a.tuning);f.setWaterSurface((x,z,time)=>sampleOceanWaves(x,z,time,.25));f.moorAt(raceLaunch.x,raceLaunch.z,raceHeading);for(let i=0;i<26*60;i++)f.update(1/60,{pitch:.9,roll:0,yaw:0,throttle:1});assert.equal(f.state,'AIRBORNE',a.id);assert.ok(f.altitude>20);f.reset();assert.equal(f.throttle,0);assert.equal(f.state,'ON_WATER');assert.ok(f.position.equals(f.previousPosition));}
 });
 test('racers export real independent controls, packed paint, vertex AO and appropriate propeller counts',()=>{
- for(const a of raceAircraftCatalog){const data=readFileSync(new URL('../public/models/'+a.modelFile,import.meta.url)),len=data.readUInt32LE(12),g=JSON.parse(data.toString('utf8',20,20+len));for(const name of['AircraftRoot','PropellerPivot','LeftAileron','RightAileron','Elevator','Rudder'])assert.ok(g.nodes.some((n:{name:string})=>n.name===name),a.id+' '+name);const blades=g.nodes.filter((n:{name:string})=>n.name.startsWith('Twisted propeller blade'));assert.equal(blades.length,a.id==='m67'?3:2);assert.ok(g.images.length>=1);assert.ok(g.meshes.some((m:{primitives:{attributes:Record<string,number>}[]})=>m.primitives.some(p=>p.attributes.COLOR_0!==undefined)));assert.ok(data.length<5*1024*1024);}
+ for(const a of referenceModels){const data=readFileSync(new URL('../public/models/'+a.modelFile,import.meta.url)),len=data.readUInt32LE(12),g=JSON.parse(data.toString('utf8',20,20+len));for(const name of['AircraftRoot','PropellerPivot','LeftAileron','RightAileron','Elevator','Rudder'])assert.ok(g.nodes.some((n:{name:string})=>n.name===name),a.id+' '+name);const blades=g.nodes.filter((n:{name:string})=>n.name.startsWith('Twisted propeller blade'));assert.equal(blades.length,a.id==='m67'?3:2);assert.ok(g.images.length>=1);assert.ok(g.meshes.some((m:{primitives:{attributes:Record<string,number>}[]})=>m.primitives.some(p=>p.attributes.COLOR_0!==undefined)));assert.ok(data.length<5*1024*1024);}
 });
 test('fireworks freeze exactly on pause and are cleared by reset with finite particle positions',()=>{const f=new RaceFireworks();f.start(new T.Vector3(150,280,420),new T.Vector3(1,0,0));f.update(2);const before=Array.from(f.points.geometry.attributes.position.array);f.update(0);assert.deepEqual(Array.from(f.points.geometry.attributes.position.array),before);for(const p of before)assert.ok(Number.isFinite(p));assert.equal(f.points.visible,true);f.reset();assert.equal(f.points.visible,false);f.start(new T.Vector3(150,280,420),new T.Vector3(1,0,0));f.update(20);assert.equal(f.points.visible,false);f.dispose();});
 
 test('exported racing silhouettes retain metre-scale reference dimensions and complete twin floats',()=>{
- for(const a of raceAircraftCatalog){
+ for(const a of referenceModels){
   const data=readFileSync(new URL('../public/models/'+a.modelFile,import.meta.url)),g=JSON.parse(data.toString('utf8',20,20+data.readUInt32LE(12))),bounds=new T.Box3(),floats:T.Box3[]=[];
   const walk=(index:number,parent:T.Matrix4)=>{
    const n=g.nodes[index],matrix=n.matrix?new T.Matrix4().fromArray(n.matrix):new T.Matrix4().compose(new T.Vector3().fromArray(n.translation??[0,0,0]),new T.Quaternion().fromArray(n.rotation??[0,0,0,1]),new T.Vector3().fromArray(n.scale??[1,1,1]));matrix.premultiply(parent);const box=new T.Box3();

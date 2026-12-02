@@ -1,5 +1,6 @@
+import {boatplaneHulls} from './HullContact.ts';
 import {AircraftModel} from '../aircraft/AircraftModel.ts';
-import {buildHarborBoat} from './VesselModel.ts';
+import {buildHarborBoat,docksideVesselScale} from './VesselModel.ts';
 import {LighthouseBeacon} from './LighthouseBeacon.ts';
 import {foliateCrown,cypressCrown} from './PlantGeometry.ts';
 import {roomGlass,tintGlass} from './WindowLight.ts';
@@ -8,7 +9,14 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {hotelIsland,hotelScale,hotelWidthScale,hotelArchitectureWidth,hotelElevation,hotelPlan,hotelGardenX,insideHotel,random} from './WorldConfig.ts';
 /** Original Hotel Adriano, authored from the supplied five-view reference in metre units. */
 export class GardenHotel{
+ readonly mooredAircraft=new AircraftModel('m5');
  private nightBoats=new T.Group();
+ get activeVisitorBerths(){
+  return this.nightBoats.visible?this.nightBoats.children.filter(boat=>boat.visible).map(boat=>boat.getWorldPosition(new T.Vector3())):[];
+ }
+ get visitorBerths(){
+  return this.nightBoats.children.map(boat=>boat.getWorldPosition(new T.Vector3()).setY(0));
+ }
  private beacon=new LighthouseBeacon(550,170,.30);
  private lanterns=new T.MeshStandardMaterial({color:0xffe3b3,emissive:0xffb65e,emissiveIntensity:0});
  private lightPools=new T.MeshBasicMaterial({color:0xffb560,transparent:true,opacity:0,depthWrite:false});
@@ -94,7 +102,7 @@ export class GardenHotel{
   for(const [i,slot] of [[-132,260,0],[-132,236,0],[216,-4,Math.PI/2],[161,1,Math.PI/2],[-196,247,.3],[-245,187,-.35],[288,-75,1.23],[310,19,1.72]].entries()){
    const boat=buildHarborBoat(i+1);
    boat.name='Hotel / night jetty berth '+(i+1);
-   boat.scale.setScalar(1.3);boat.position.set(slot[0]*hotelWidthScale,.35,slot[1]);boat.rotation.y=slot[2];
+   boat.scale.setScalar(1.3*docksideVesselScale);boat.position.set(slot[0]*hotelWidthScale,0,slot[1]);boat.rotation.y=slot[2];
    const lamp=new T.Mesh(new T.SphereGeometry(.5,6,4),berthLights);
    lamp.position.set(0,3,0);boat.add(lamp);this.nightBoats.add(boat);
   }
@@ -116,14 +124,13 @@ export class GardenHotel{
    const rotation=new T.Euler(Math.atan2(21.05,48*1.6),0,0);add(rail,trim,x,17.675,194.5-24*1.6,rotation);
   }
   // Park the touring flying boat parallel to the side pier in world metres.
-  const flyingBoat=new AircraftModel('m5');
+  const flyingBoat=this.mooredAircraft;
   flyingBoat.root.name='Hotel side pier / moored M5';
   flyingBoat.root.rotation.y=Math.PI/2;
   flyingBoat.root.scale.setScalar(1.18/hotelScale);
-  flyingBoat.root.position.set(193*hotelWidthScale,1.05*1.18/hotelScale,-49);
+  flyingBoat.root.position.set(193*hotelWidthScale,boatplaneHulls.m5.waterline*1.18/hotelScale,-49);
   this.root.add(flyingBoat.root);this.root.updateMatrixWorld(true);
   blockers.push(new T.Box3().setFromObject(flyingBoat.root));
-  if(typeof window!=='undefined')void flyingBoat.load();
   architecture=true;
   // One connected villa at the seaward end; every elevation uses the same coordinates.
   // Storeys 27–43–59–75, roof ridge 95; the tower shaft starts at the foundation.

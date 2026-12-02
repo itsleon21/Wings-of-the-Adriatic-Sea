@@ -1,4 +1,4 @@
-import {test} from 'node:test';import assert from 'node:assert/strict';import * as T from 'three';import {SeaTraffic,buildTrafficRoutes,trafficWater,harborVesselSites,localTrafficRoutes,trafficSchedule} from '../src/world/SeaTraffic.ts';import {islands,allLandforms,terrainHeight} from '../src/world/WorldConfig.ts';
+import {test} from 'node:test';import assert from 'node:assert/strict';import * as T from 'three';import {SeaTraffic,buildTrafficRoutes,trafficWater,harborVesselSites,localTrafficRoutes,trafficSchedule} from '../src/world/SeaTraffic.ts';import {islands,allLandforms,harborRunway,terrainHeight} from '../src/world/WorldConfig.ts';
 test('traffic connects the six public islands along safe routes',()=>{
  const routes=buildTrafficRoutes(),connected=new Set(routes.flatMap(r=>[r.from,r.to]));
  assert.deepEqual(connected,new Set(islands.filter(d=>d.id!=='cove').map(d=>d.id).concat('hotel')));
@@ -38,6 +38,37 @@ test('scheduled hulls keep their separation and stay in water through a full day
  }
 });
 
+test('nightfall dims canvas independently of boat lamps and dawn restores the original sail lighting',async()=>{
+ const {AirPirateScene}=await import('../src/journey/AirPirate.ts');
+ const fleet=new SeaTraffic(),pirate=new AirPirateScene();
+ for(const [root,setNightness] of [
+  [fleet.root,(night:number)=>fleet.setNightness(night,night?23:8)],
+  [pirate.root,(night:number)=>pirate.update(0,true,false,0,night)],
+ ] as const){
+  let cloth:T.MeshStandardMaterial|undefined;
+  const lamps:T.MeshBasicMaterial[]=[];
+  root.traverse(o=>{
+   if(!(o instanceof T.Mesh))return;
+   if(o.name==='Coloured canvas sail')cloth=o.material;
+   if(o.material instanceof T.MeshBasicMaterial&&!o.material.toneMapped)lamps.push(o.material);
+  });
+  assert.ok(cloth);
+  const shader={uniforms:{},fragmentShader:'#include <opaque_fragment>'} as Parameters<typeof cloth.onBeforeCompile>[0];
+  cloth.onBeforeCompile(shader,{} as T.WebGLRenderer);
+  const tint=cloth.color.clone();
+  setNightness(0);
+  assert.equal(shader.uniforms.sailNightLight.value,1);
+  const lamp=lamps[0];assert.ok(lamp);
+  const daytimeLamp=lamp.color.r;
+  setNightness(1);
+  assert.ok(shader.uniforms.sailNightLight.value<.25);
+  assert.ok(lamp.color.r>daytimeLamp);
+  assert.ok(cloth.color.equals(tint));
+  setNightness(0);
+  assert.equal(shader.uniforms.sailNightLight.value,1);
+ }
+});
+
 test('town harbour shuttle turns smoothly and cannot jump forward after yielding',()=>{
  const fleet=new SeaTraffic(),water=()=>({height:0,dx:0,dz:0});
  const vessel=fleet.root.children.find(boat=>boat.userData.localHarbor==='town')!;
@@ -48,4 +79,47 @@ test('town harbour shuttle turns smoothly and cannot jump forward after yielding
   assert.ok(vessel.quaternion.angleTo(rotation)<.14);
   position=vessel.position.clone();rotation=vessel.quaternion.clone();
  }
+});
+
+test('high-refresh frames preserve movement and turn limits after a fleet detour',()=>{
+ const fleet=new SeaTraffic(),water=()=>({height:0,dx:0,dz:0});
+ fleet.update(0,water);
+ const boats=fleet.root.children;
+ const poses=boats.map(boat=>({position:boat.position.clone(),heading:boat.rotation.y}));
+ for(let frame=1;frame<=30*90;frame++){
+  const time=frame/30;
+  fleet.update(time,water);
+  for(const [index,boat] of boats.entries()){
+   const previous=poses[index];
+   assert.ok(boat.position.distanceTo(previous.position)<.4,boat.name);
+   const turn=boat.rotation.y-previous.heading;
+   assert.ok(Math.abs(Math.atan2(Math.sin(turn),Math.cos(turn)))<.55/30+1e-8,boat.name);
+   previous.position.copy(boat.position);previous.heading=boat.rotation.y;
+  }
+  fleet.update(time,water);
+  for(const [index,boat] of boats.entries()){
+   assert.ok(boat.position.equals(poses[index].position),boat.name);
+   assert.equal(boat.rotation.y,poses[index].heading,boat.name);
+  }
+ }
+});
+
+test('the runway crossing holds an off-track hull when a low plane approaches and resumes smoothly',()=>{
+ const fleet=new SeaTraffic(),water=()=>({height:0,dx:0,dz:0});
+ fleet.update(.25,water);
+ const boat=fleet.root.children.find(b=>b.userData.route&&Math.abs(b.position.x-harborRunway.x)<215)!;
+ assert.ok(boat);
+ boat.position.z+=8; // A vessel that has already gone around another boat.
+ const held=boat.position.clone(),heading=boat.rotation.y;
+ const aircraft={position:held.clone().add(new T.Vector3(38,10,0)),speed:34,onWater:false};
+ fleet.update(.27,water,aircraft);
+ assert.ok(boat.position.equals(held));
+ assert.equal(boat.rotation.y,heading);
+ aircraft.position.y=18;aircraft.speed=8;
+ fleet.update(.29,water,aircraft);
+ assert.ok(boat.position.equals(held));
+ aircraft.position.y=24;
+ fleet.update(.31,water,aircraft);
+ assert.ok(boat.position.distanceTo(held)>.005&&boat.position.distanceTo(held)<.2);
+ assert.ok(Math.abs(boat.rotation.y-heading)<.26*.02+1e-8);
 });

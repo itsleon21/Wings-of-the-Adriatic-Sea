@@ -14,7 +14,7 @@ Public demo — no registration or sign-in required.
 - Six main islands and three reefs, coastal towns, a lighthouse, a hidden cove, and mooring jetties.
 - Red Wing One, M5, and Macchi MC.72, each with a distinct flying style.
 - A tour of every island, island commissions, aerobatics, and photography.
-- Supermarine S.6, Gloster VI, and Macchi M.67 in a dedicated racing hangar; three-aircraft point-to-point racing and fireworks.
+- Race the Supermarine S.6, Gloster VI, and Macchi MC.72. Choose Practice, Standard, or Expert opponents in the racing hangar, fly through the five main gates, and review sector times.
 - A 20-minute day/night cycle, four weather conditions, volumetric clouds, and moving waves.
 
 ## Run locally

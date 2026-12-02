@@ -6,28 +6,17 @@ export class RaceVisual{
  readonly root=new T.Group();
  private gates=raceCourse.map((point,i)=>new FlightGate(point,i===0||i===raceCourse.length-1?0xffc56b:0x73f1dc));
  constructor(){
-  this.root.name='Race / luminous course gates';
-  const shape=new T.Shape();
-  shape.moveTo(-.10,-.09);shape.lineTo(-.025,-.09);shape.lineTo(.075,0);
-  shape.lineTo(-.025,.09);shape.lineTo(-.10,.09);shape.lineTo(0,0);shape.closePath();
-  const arrow=new T.ShapeGeometry(shape);
-  const ivory=new T.MeshBasicMaterial({color:0xffe8aa,side:T.DoubleSide,toneMapped:false});
-  this.gates.forEach((gate,i)=>{
-   this.root.add(gate.root);
-   const exit=raceCourse[i+1];
-   if(!exit)return;
-   const localRight=new T.Vector3(1,0,0).applyQuaternion(gate.root.quaternion);
-   const lateral=exit.position.clone().sub(raceCourse[i].position).normalize().dot(localRight);
-   if(Math.abs(lateral)<.12)return;
-   const side=Math.sign(lateral),marker=new T.Mesh(arrow,ivory);
-   marker.position.set(side*1.15,0,0);marker.scale.x=side;
-   gate.root.add(marker);
-  });
+  this.root.name='Race / main route gates';
+  this.root.add(...this.gates.map(gate=>gate.root));
  }
  pass(index:number){this.gates[index]?.reset();}
- reset(){this.gates.forEach(g=>g.reset());}
- update(race:RaceManager,time:number){
-  this.gates.forEach((g,i)=>g.update(time,!!race.current&&i===race.index,false));
+ reset(){this.gates.forEach(gate=>gate.reset());}
+ update(race:RaceManager,time:number,camera?:T.Camera){
+  this.gates.forEach((gate,i)=>{
+   gate.update(time,!!race.current&&i===race.index,false);
+   // Keep the drawn ring parallel to the screen. Scoring still uses the course normal.
+   if(gate.root.visible&&camera)camera.getWorldQuaternion(gate.root.quaternion);
+  });
  }
 }
 export class RaceFireworks{

@@ -55,14 +55,23 @@ export class CloudPass extends Pass{
 float viewDepth(vec2 uv){return exp2(texture2D(sceneDepth,uv).r*logFar)-1.;}
 void main(){
  vec4 base=texture2D(tDiffuse,vUv);float center=viewDepth(vUv);vec2 grid=vUv/texel-.5,origin=(floor(grid)+.5)*texel,f=fract(grid);vec4 cloud=vec4(0.);float weightSum=0.;
+ float nearestDepth=1.e8,depthWidth=max(4.,center*.02);
  // A depth-aware nine-tap reconstruction has a nonzero weight floor; no empty rows at sharp depth edges.
  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
   vec2 offset=vec2(float(x),float(y)),uv=clamp(origin+offset*texel,texel*.5,vec2(1.)-texel*.5);
   vec2 w=max(vec2(0.),vec2(1.5)-abs(offset-f));float weight=w.x*w.y;
-  weight*=max(.00001,exp(-abs(viewDepth(uv)-center)/max(4.,center*.02)));
+  float sampleDepth=viewDepth(uv);
+  nearestDepth=min(nearestDepth,sampleDepth);
+  weight*=max(.00001,exp(-abs(sampleDepth-center)/depthWidth));
   cloud+=texture2D(clouds,uv)*weight;weightSum+=weight;
  }
- cloud/=max(weightSum,1.e-9);gl_FragColor=vec4(base.rgb*(1.-cloud.a)+cloud.rgb,base.a);
+ cloud/=max(weightSum,1.e-9);
+ // A thin strut or wingtip can fall between all low-resolution rays. Their
+ // integrals then describe the distant clouds behind the nearby aircraft.
+ float shortRay=1.-smoothstep(45.,125.,center);
+ float behind=smoothstep(2.*depthWidth,6.*depthWidth,nearestDepth-center);
+ cloud*=1.-shortRay*behind;
+ gl_FragColor=vec4(base.rgb*(1.-cloud.a)+cloud.rgb,base.a);
 }`});
  private scale=.35;private width=1;private height=1;
  private quad=new FullScreenQuad(this.composite);private camera:T.PerspectiveCamera;private scene:T.Scene;private volumes:CloudVolumes;

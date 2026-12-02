@@ -1,25 +1,31 @@
+import {prepareAircraftMeshes} from '../rendering/AircraftSurface.ts';
+import {createPropellerDisc} from '../aircraft/PropellerDisc.ts';
+import {propellerBlur} from '../aircraft/PropellerDynamics.ts';
+import {safeShipWater} from './HarborNavigation.ts';
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {dayCycleSeconds} from '../rendering/TimeOfDay.ts';
 import {harborRoutePoint,mooringSites} from './Moorings.ts';
 
+import {boatplaneHulls} from './HullContact.ts';
+
 const services=[
- {id:'s56',ports:['harbor','hotel'],harborOffset:-72,harborStart:330,speed:30,cruiseSpeed:37,altitude:82,scale:1.24,waterline:.81},
- {id:'fba17',ports:['harbor','coral','pine'],harborOffset:62,harborStart:320,speed:32,cruiseSpeed:72,altitude:104,scale:1.52,waterline:1.08},
- {id:'parasol',ports:['harbor','town'],harborOffset:-12,harborStart:425,speed:30,cruiseSpeed:37,altitude:116,scale:1.37,waterline:.89},
+ {id:'s56',ports:['harbor','hotel'],harborOffset:-72,harborStart:330,speed:30,cruiseSpeed:37,altitude:82,scale:1.24,waterline:boatplaneHulls.s56.waterline*1.24},
+ {id:'fba17',ports:['harbor','coral','pine'],harborOffset:62,harborStart:320,speed:32,cruiseSpeed:72,altitude:104,scale:1.52,waterline:boatplaneHulls.fba17.waterline*1.52},
+ {id:'parasol',ports:['harbor','town'],harborOffset:-12,harborStart:425,speed:30,cruiseSpeed:37,altitude:116,scale:1.37,waterline:boatplaneHulls.parasol.waterline*1.37},
 ] as const;
 const turnRadius=20;
 const runwayLength=850;
 const smooth=T.MathUtils.smoothstep;
 
-function runway(id:string,baseOffset:number,baseStart:number){
+function runway(id:string,baseOffset:number,baseStart:number,offset=0,advance=0){
  const berth=harborRoutePoint(id,0,0),out=harborRoutePoint(id,0,100);
  const outward=new T.Vector3(out.x-berth.x,0,out.z-berth.z).normalize();
  if(id==='pine')outward.set(1,0,-.20).normalize();
  const across=new T.Vector3(outward.z,0,-outward.x);
  const start=id==='harbor'?baseStart:id==='pine'?100:165;
- const center=new T.Vector3(berth.x,0,berth.z).addScaledVector(outward,start)
-  .addScaledVector(across,id==='harbor'?baseOffset:id==='pine'?-60:0);
+ const center=new T.Vector3(berth.x,0,berth.z).addScaledVector(outward,start+advance)
+  .addScaledVector(across,offset+(id==='harbor'?baseOffset:id==='pine'?-60:0));
  const point=(distance:number,offset:number)=>center.clone().addScaledVector(outward,distance).addScaledVector(across,offset);
  return {id,outward,across,point};
 }
@@ -34,34 +40,45 @@ function buildLeg(from:Runway,to:Runway){
  return {from,to,cruise,cruiseLength:cruise.getLength()};
 }
 
-const baseJetty=mooringSites.find(site=>site.id==='harbor')!;
+
 const secondsPerHour=dayCycleSeconds/24;
 const taxiSpeed=10;
 const flatSea=()=>0;
-const pineStopSeconds=2*secondsPerHour;
+const stopSeconds=.5*secondsPerHour;
 const taxiBerths=[[50,-48],[36,35],[62,35]] as const;
 
-function taxiTrack(base:Runway,index:number,departing:boolean){
- const [along,side]=taxiBerths[index];
- const dock=new T.Vector3(baseJetty.shoreX+along*baseJetty.dx+side*baseJetty.dz,0,
-  baseJetty.shoreZ+along*baseJetty.dz-side*baseJetty.dx);
- const runwayEnd=base.point(0,departing?-turnRadius:turnRadius);
- const runwayTangent=runwayEnd.clone().addScaledVector(base.outward,-75);
- const dockTangent=dock.clone().addScaledVector(base.outward,65);
- return departing?new T.CubicBezierCurve3(dock,dockTangent,runwayTangent,runwayEnd):
-  new T.CubicBezierCurve3(runwayEnd,runwayTangent,dockTangent,dock);
-}
-function pineTaxiTracks(runway:Runway){
- const jetty=mooringSites.find(site=>site.id==='pine')!;
- // Use the opposite side from the player berth, close to the outer end of the deck.
- const dock=new T.Vector3(jetty.x-34*jetty.dz,0,jetty.z+34*jetty.dx);
+// Fit both approaches together so the parked heading also leads into departure.
+function dockTracks(runway:Runway,index=0){
+ const jetty=mooringSites.find(site=>site.id===runway.id)!;
+ const base=runway.id==='harbor';
+ const [along,side]=base?taxiBerths[index]:[jetty.length,-34];
  const arrival=runway.point(0,turnRadius),departure=runway.point(0,-turnRadius);
- return {
-  inbound:new T.CubicBezierCurve3(arrival,arrival.clone().addScaledVector(runway.outward,-62),
-   dock.clone().addScaledVector(runway.outward,45),dock),
-  outbound:new T.CubicBezierCurve3(dock,dock.clone().addScaledVector(runway.outward,-38).addScaledVector(runway.across,-48),
-   departure.clone().addScaledVector(runway.outward,-62),departure),
- };
+ for(const shift of [0,12,25,40,60,85]){
+  const dock=new T.Vector3(jetty.shoreX+(along+shift)*jetty.dx+side*jetty.dz,0,
+   jetty.shoreZ+(along+shift)*jetty.dz-side*jetty.dx);
+  for(const angle of [0,180,45,-45,90,-90,135,-135]){
+   const tangent=new T.Vector3(jetty.dx,0,jetty.dz).applyAxisAngle(new T.Vector3(0,1,0),angle*Math.PI/180);
+   for(const reach of [45,75,110,150]){
+    const inbound=new T.CubicBezierCurve3(arrival,arrival.clone().addScaledVector(runway.outward,-reach),dock.clone().addScaledVector(tangent,-reach),dock);
+    const outbound=new T.CubicBezierCurve3(dock,dock.clone().addScaledVector(tangent,reach),departure.clone().addScaledVector(runway.outward,-reach),departure);
+    if([inbound,outbound].every(path=>path.getSpacedPoints(Math.ceil(path.getLength()/4)).every(p=>safeShipWater(p.x,p.z,13))))return {inbound,outbound};
+   }
+  }
+ }
+ return undefined;
+}
+function taxiPace(path:T.CubicBezierCurve3,d:number,departing:boolean){
+ const length=path.getLength(),t=Math.min(1,d/length);
+ const span=Math.min(6,length-d);
+ const bend=span>.1?path.getTangentAt(t).angleTo(path.getTangentAt(Math.min(1,(d+span)/length)))/span:0;
+ const berthDistance=departing?d:length-d;
+ return Math.min(taxiSpeed,Math.sqrt(2+3.2*Math.max(0,berthDistance)),.30/Math.max(.001,bend));
+}
+function taxiSeconds(path:T.CubicBezierCurve3,departing:boolean){
+ const length=path.getLength(),count=Math.ceil(length/2),step=length/count;
+ let total=0;
+ for(let i=0;i<count;i++)total+=step/taxiPace(path,(i+.5)*step,departing);
+ return total;
 }
 function runwaySeconds(speed:number,acceleration:number){
  const accelerationDistance=(speed*speed-25)/(2*acceleration);
@@ -83,38 +100,57 @@ export interface TouringChart{
  routes:readonly (readonly {x:number;z:number}[])[];
 }
 
+interface TouringPropeller{
+ pivot:T.Object3D;
+ restAngle:number;
+ blades:T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>[];
+ disc:ReturnType<typeof createPropellerDisc>;
+}
+
 export class TouringAircraft{
  readonly root=new T.Group();
+ readonly skySpecular={value:1};
  private planes=services.map((service,index)=>{
-  const ports=service.ports.map(id=>runway(id,service.harborOffset,service.harborStart));
+  const stops=service.ports.map(id=>{
+   for(const advance of [0,100,200,350])for(const offset of [0,-60,60,-120,120,-200,200]){
+    const port=runway(id,service.harborOffset,service.harborStart,offset,advance);
+    if(![-turnRadius,turnRadius].every(side=>Array.from({length:71},(_,i)=>port.point(i*5,side)).every(p=>safeShipWater(p.x,p.z,13))))continue;
+    const tracks=dockTracks(port,index);
+    if(tracks)return {port,tracks};
+   }
+   throw new Error('No clear flying boat runway: '+id+' '+index);
+  });
+  const ports=stops.map(stop=>stop.port);
   const legs=ports.map((port,i)=>buildLeg(port,ports[(i+1)%ports.length]));
-  const outboundTaxi=taxiTrack(ports[0],index,true),inboundTaxi=taxiTrack(ports[0],index,false);
-  const pine=ports.find(port=>port.id==='pine');
-  const pineTaxi=pine?pineTaxiTracks(pine):undefined;
+  const {outbound:outboundTaxi,inbound:inboundTaxi}=stops[0].tracks;
+  const docks=new Map(stops.slice(1).map(({port,tracks})=>[port.id,tracks]));
   const group=new T.Group();
   group.name=service.id;
+  group.userData.hullContact=boatplaneHulls[service.id];
   group.scale.setScalar(service.scale);
   // The chart uses one line per corridor. The return from Coral branches via Pine.
   const chartLegs=legs.slice(0,ports.length===2?1:legs.length);
   const chartRoutes=chartLegs.map(leg=>[
-   ...(leg.from.id==='pine'&&pineTaxi?pineTaxi.outbound.getSpacedPoints(10):[leg.from.point(0,-turnRadius)]),
+   ...(docks.has(leg.from.id)?docks.get(leg.from.id)!.outbound.getSpacedPoints(10):[leg.from.point(0,-turnRadius)]),
    ...leg.cruise.getSpacedPoints(80),
-   ...(leg.to.id==='pine'&&pineTaxi?pineTaxi.inbound.getSpacedPoints(10):[leg.to.point(0,turnRadius)]),
+   ...(docks.has(leg.to.id)?docks.get(leg.to.id)!.inbound.getSpacedPoints(10):[leg.to.point(0,turnRadius)]),
   ]);
-  const cycleSeconds=(outboundTaxi.getLength()+inboundTaxi.getLength())/taxiSpeed+
+  const cycleSeconds=taxiSeconds(outboundTaxi,true)+taxiSeconds(inboundTaxi,false)+
    legs.reduce((sum,leg)=>sum+cruiseSeconds(leg.cruiseLength,service.speed,service.cruiseSpeed)+
     runwaySeconds(service.speed,1.05)+runwaySeconds(service.speed,1.11),0)+
-   (legs.length-(pineTaxi?2:1))*Math.PI*turnRadius/5+
-   (pineTaxi?pineStopSeconds+(pineTaxi.inbound.getLength()+pineTaxi.outbound.getLength())/taxiSpeed:0);
-  return {service,group,legs,chartRoutes,cycleSeconds,outboundTaxi,inboundTaxi,pineTaxi,leg:0,distance:0,
-   phase:'parked' as 'parked'|'outboundTaxi'|'flight'|'turn'|'pineStop'|'inboundTaxi'|'pineInbound'|'pineOutbound',
-   stopRemaining:0,pitch:0,bank:0,yaw:NaN,rotor:0,closeDetail:false,near:[] as T.Object3D[],far:[] as T.Object3D[],props:[] as T.Object3D[]};
+   [...docks.values()].reduce((sum,dock)=>sum+stopSeconds+taxiSeconds(dock.inbound,false)+taxiSeconds(dock.outbound,true),0);
+  return {service,group,legs,chartRoutes,cycleSeconds,outboundTaxi,inboundTaxi,docks,leg:0,distance:0,
+   phase:'parked' as 'parked'|'outboundTaxi'|'flight'|'turn'|'dockStop'|'inboundTaxi'|'dockInbound'|'dockOutbound',
+   stopRemaining:0,pitch:0,bank:0,yaw:NaN,rotor:0,rotorAngle:0,closeDetail:false,
+   near:[] as T.Object3D[],far:[] as T.Object3D[],props:[] as TouringPropeller[]};
  });
  private readonly chartRoutes=this.planes.flatMap(p=>p.chartRoutes);
  private readonly direction=new T.Vector3();
  private readonly ahead=new T.Vector3();
  private readonly position=new T.Vector3();
  private clockInitialized=false;
+ private lastOnDuty?:boolean;
+ private frameInterval=1/60;
  private warmingDetail?:boolean;
  get escortBoat(){
   const escort=this.planes[0];
@@ -126,20 +162,59 @@ export class TouringAircraft{
   this.root.add(...this.planes.map(p=>p.group));
   this.update(0,0);
  }
- async load(){await Promise.all(this.planes.map(async p=>{
-  const {scene}=await new GLTFLoader().loadAsync(import.meta.env.BASE_URL+'models/traffic/'+p.service.id+'.glb');
-  scene.traverse(o=>{if(o instanceof T.Mesh){o.receiveShadow=true;o.castShadow=true;}
-   if(['AirframeNear','PropellerNear','CloseFittings'].includes(o.name)){p.near.push(o);o.visible=p.closeDetail;}
-   if(o.name.endsWith('Far')){p.far.push(o);o.visible=!p.closeDetail;}
-   if(o.name.startsWith('Propeller'))p.props.push(o);
-  });p.group.add(scene);
+ async load(){await Promise.all(this.planes.map(async plane=>{
+  const {scene}=await new GLTFLoader().loadAsync(import.meta.env.BASE_URL+'models/traffic/'+plane.service.id+'.glb');
+  this.installModel(plane,scene);
  }));}
- update(dt:number,hour:number,waveHeight:(x:number,z:number)=>number=flatSea){
+ private installModel(plane:(typeof this.planes)[number],scene:T.Group){
+  prepareAircraftMeshes(scene,false,4,this.skySpecular);
+  const rotorMaterials=new Map<T.MeshStandardMaterial,T.MeshStandardMaterial>();
+  for(const [suffix,nodes] of [['Near',plane.near],['Far',plane.far]] as const){
+   const names=['Airframe'+suffix,'Propeller'+suffix];
+   if(suffix==='Near')names.push('CloseFittings');
+   for(const name of names){
+    const node=scene.getObjectByName(name);
+    if(!node)continue;
+    nodes.push(node);node.visible=plane.closeDetail===(suffix==='Near');
+   }
+   // GLTFLoader names the component meshes after the shaft. Rotate just its authored node.
+   const pivot=scene.getObjectByName('Propeller'+suffix);
+   if(!pivot)continue;
+   const blades:TouringPropeller['blades']=[];
+   pivot.traverse(part=>{
+    if(!(part instanceof T.Mesh)||!(part.material instanceof T.MeshStandardMaterial)||
+       part.material.name!=='Spruce and laminated propeller')return;
+    const source=part.material;
+    let material=rotorMaterials.get(source);
+    if(!material){
+     // The same spruce is used by fixed airframe fittings, which stay opaque.
+     material=source.clone();
+     material.onBeforeCompile=source.onBeforeCompile;
+     material.customProgramCacheKey=source.customProgramCacheKey;
+     material.transparent=true;
+     material.depthWrite=false;
+     material.forceSinglePass=true;
+     rotorMaterials.set(source,material);
+    }
+    part.material=material;
+    blades.push(part);
+   });
+   const disc=createPropellerDisc(plane.service.id==='fba17'?1.04:.98,0x8a745b);
+   pivot.add(disc);
+   plane.props.push({pivot,restAngle:pivot.rotation.z,blades,disc});
+  }
+  plane.group.add(scene);
+ }
+ update(dt:number,hour:number,waveHeight:(x:number,z:number)=>number=flatSea,frameInterval=dt){
+  const onDuty=hour>=6&&hour<19;
+  if(dt===0&&onDuty===this.lastOnDuty)return;
+  this.lastOnDuty=onDuty;
+  if(dt>0)this.frameInterval+=(frameInterval-this.frameInterval)*(-Math.expm1(-dt*12));
   // Initialize to the timetable when the game starts partway through a day.
   if(!this.clockInitialized&&dt>0){
    this.clockInitialized=true;
    const elapsed=(hour-6)*secondsPerHour;
-   if(hour>=6&&hour<19){
+   if(onDuty){
     for(let t=0;t<elapsed;t+=.25){
      this.advance(Math.min(.25,elapsed-t),6+t/secondsPerHour,flatSea);
     }
@@ -157,9 +232,10 @@ export class TouringAircraft{
     plane.leg=0;
     plane.distance=0;
     plane.rotor=0;
-   }else if(dt>0&&plane.phase==='parked'&&hour>=6+index*.08&&workSeconds>plane.cycleSeconds+15){
+   }else if(dt>0&&plane.phase==='parked'&&plane.stopRemaining<=0&&hour>=6+index*.08&&workSeconds>plane.cycleSeconds+5){
     plane.phase='outboundTaxi';
    }
+   if(plane.phase==='parked')plane.stopRemaining=Math.max(0,plane.stopRemaining-dt);
    const leg=plane.legs[plane.leg];
    const arrivalStart=runwayLength+leg.cruiseLength;
    const end=arrivalStart+runwayLength;
@@ -174,14 +250,14 @@ export class TouringAircraft{
     const t=d/path.getLength();
     path.getPointAt(t,this.position);
     path.getTangentAt(t,this.direction);
-    speed=taxiSpeed;
-   }else if(plane.phase==='pineInbound'||plane.phase==='pineOutbound'||plane.phase==='pineStop'){
-    const path=plane.phase==='pineOutbound'?plane.pineTaxi!.outbound:plane.pineTaxi!.inbound;
-    const stopped=plane.phase==='pineStop';
+    speed=taxiPace(path,d,plane.phase==='outboundTaxi');
+   }else if(plane.phase==='dockInbound'||plane.phase==='dockOutbound'||plane.phase==='dockStop'){
+    const path=plane.phase==='dockOutbound'?plane.docks.get(leg.to.id)!.outbound:plane.docks.get(leg.to.id)!.inbound;
+    const stopped=plane.phase==='dockStop';
     const t=stopped?1:d/path.getLength();
     path.getPointAt(t,this.position);
     path.getTangentAt(t,this.direction);
-    speed=stopped?0:taxiSpeed;
+    speed=stopped?0:taxiPace(path,d,plane.phase==='dockOutbound');
    }else if(plane.phase==='turn'){
     const angle=d/turnRadius;
     this.position.copy(leg.to.point(-turnRadius*Math.sin(angle),turnRadius*Math.cos(angle)));
@@ -225,13 +301,17 @@ export class TouringAircraft{
     const right=waveHeight(x-this.direction.z*3,z+this.direction.x*3);
     bank+=afloat*T.MathUtils.clamp((right-left)/6,-.06,.06);
    }
-   this.position.y+=plane.service.waterline+lift;
+   const draft=boatplaneHulls[plane.service.id].draft*plane.service.scale;
+   const planing=smooth(speed,11,23);
+   this.position.y+=plane.service.waterline+lift+afloat*draft*.60*planing;
+   plane.group.userData.wetContact=1-smooth(lift,0,draft*(1-.60*planing));
    plane.group.position.copy(this.position);
    const heading=Math.atan2(-this.direction.x,-this.direction.z);
    const blend=1-Math.exp(-dt*4);
    if(!Number.isFinite(plane.yaw))plane.yaw=heading;
    const delta=heading-plane.yaw;
-   plane.yaw+=Math.atan2(Math.sin(delta),Math.cos(delta))*blend;
+   const rate=afloat>.5?.32:.19;
+   plane.yaw+=T.MathUtils.clamp(Math.atan2(Math.sin(delta),Math.cos(delta))*blend,-rate*dt,rate*dt);
    plane.pitch+=(pitch-plane.pitch)*blend;
    plane.bank+=(bank-plane.bank)*blend;
    plane.group.rotation.set(plane.pitch,plane.yaw,plane.bank,'YXZ');
@@ -239,25 +319,26 @@ export class TouringAircraft{
    const flightPower=d<runwayLength ? .87 : d<arrivalStart ? .65 : .37;
    const power=plane.phase==='flight' ? flightPower : speed>0 ? .21 : 0;
    const rotorTarget=power>0?14+82*power:0;
+   const previousRotor=plane.rotor;
    plane.rotor+=(rotorTarget-plane.rotor)*(1-Math.exp(-dt*1.7));
-   for(const prop of plane.props)prop.rotation.z+=dt*plane.rotor;
+   plane.rotorAngle=(plane.rotorAngle+dt*(previousRotor+plane.rotor)*.5)%(Math.PI*2);
    if(plane.phase==='outboundTaxi'||plane.phase==='inboundTaxi'){
     const departing=plane.phase==='outboundTaxi';
     const length=(departing?plane.outboundTaxi:plane.inboundTaxi).getLength();
     plane.distance=Math.min(length,d+speed*dt);
-    if(d>=length){plane.phase=departing?'flight':'parked';plane.leg=0;plane.distance=0;}
-   }else if(plane.phase==='pineInbound'||plane.phase==='pineOutbound'){
-    const departing=plane.phase==='pineOutbound';
-    const length=(departing?plane.pineTaxi!.outbound:plane.pineTaxi!.inbound).getLength();
+    if(d>=length){if(!departing)plane.stopRemaining=stopSeconds;plane.phase=departing?'flight':'parked';plane.leg=0;plane.distance=0;}
+   }else if(plane.phase==='dockInbound'||plane.phase==='dockOutbound'){
+    const departing=plane.phase==='dockOutbound';
+    const length=(departing?plane.docks.get(leg.to.id)!.outbound:plane.docks.get(leg.to.id)!.inbound).getLength();
     plane.distance=Math.min(length,d+speed*dt);
     if(d>=length){
      plane.distance=0;
      if(departing){plane.leg++;plane.phase='flight';}
-     else{plane.phase='pineStop';plane.stopRemaining=pineStopSeconds;}
+     else{plane.phase='dockStop';plane.stopRemaining=stopSeconds;}
     }
-   }else if(plane.phase==='pineStop'){
+   }else if(plane.phase==='dockStop'){
     plane.stopRemaining-=dt;
-    if(plane.stopRemaining<=0)plane.phase='pineOutbound';
+    if(plane.stopRemaining<=0)plane.phase='dockOutbound';
    }else if(plane.phase==='turn'){
     const length=Math.PI*turnRadius;
     plane.distance=Math.min(length,d+speed*dt);
@@ -267,8 +348,7 @@ export class TouringAircraft{
     if(d>=end){
      plane.distance=0;
      if(leg.to.id==='harbor')plane.phase='inboundTaxi';
-     else if(leg.to.id==='pine')plane.phase='pineInbound';
-     else plane.phase='turn';
+     else plane.phase='dockInbound';
     }
    }
 
@@ -281,11 +361,22 @@ export class TouringAircraft{
    const distance=plane.group.position.distanceToSquared(eye);
    const warming=this.warmingDetail;
    plane.group.visible=warming!==undefined||distance<4000**2;
-   const threshold=(plane.closeDetail?265:205)*plane.group.scale.x;
+   const threshold=(plane.closeDetail?410:320)*plane.group.scale.x;
    if(warming===undefined)plane.closeDetail=distance<threshold**2;
    const detail=warming??plane.closeDetail;
    for(const node of plane.near)node.visible=detail;
    for(const node of plane.far)node.visible=!detail;
+   const blur=propellerBlur(plane.rotor,Math.max(this.frameInterval,1/48),2);
+   for(const {pivot,restAngle,blades,disc} of plane.props){
+    pivot.rotation.z=restAngle+plane.rotorAngle;
+    disc.material.uniforms.amount.value=blur*.32;
+    disc.visible=warming!==undefined||blur>.001;
+    for(const blade of blades){
+     blade.material.opacity=1-blur;
+     blade.visible=warming!==undefined||blur<.995;
+     blade.castShadow=blur<.5;
+    }
+   }
   }
  }
 }
