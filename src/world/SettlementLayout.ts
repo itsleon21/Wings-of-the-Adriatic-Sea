@@ -167,16 +167,18 @@ export function buildSettlementLayout(d:IslandDefinition):SettlementLayout {
  // Existing landmark mills count toward the overall reduction.
  const landmarks=coastalLandmarkSites.filter(site=>site.kind==='windmill'&&site.island===d.id).length;
  const previousMillCount=houses.length-Math.round(houses.length*.10)+landmarks;
- const target=Math.round(previousMillCount*.70)-landmarks;
+ const target=Math.min(96,Math.round(previousMillCount*.70))-landmarks;
  const yards=[[-.40,-.24,15],[.34,-.21,13],[-.08,-.44,13],[.03,.20,10],[-.51,-.58,9]];
  const kinds=['HouseMill','HouseMillTall','HouseMillSquare'] as const;
  const candidates=houses.filter(plot=>!assigned.has(plot)&&plot.kind!=='HouseGranary'&&plot.kind!=='HouseMarketHall');
  const mills=new Set<HousePlot>();
+ let allocatedShare=0;
  for(const [ax,az,share] of yards){
   const x=d.x+ax*d.rx,z=d.z+az*d.rz;
   const distance=(plot:HousePlot)=>Math.hypot(plot.x-x,(plot.z-z)*1.25)+(az<0&&plot.district==='waterfront'?100:0);
   const pocket=candidates.filter(plot=>!mills.has(plot)).sort((a,b)=>distance(a)-distance(b));
-  for(const plot of pocket.slice(0,Math.round(share*target/60)))mills.add(plot);
+  allocatedShare+=share;
+  for(const plot of pocket.slice(0,Math.round(allocatedShare*target/60)-mills.size))mills.add(plot);
  }
  for(const plot of mills){
   const style=Math.floor(rng()*kinds.length),size=rng();

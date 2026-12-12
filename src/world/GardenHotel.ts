@@ -4,6 +4,7 @@ import {buildHarborBoat,docksideVesselScale} from './VesselModel.ts';
 import {LighthouseBeacon} from './LighthouseBeacon.ts';
 import {foliateCrown,cypressCrown} from './PlantGeometry.ts';
 import {roomGlass,tintGlass} from './WindowLight.ts';
+import {HotelLightVolume,type HotelLamp} from '../rendering/HotelLightVolume.ts';
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {hotelIsland,hotelScale,hotelWidthScale,hotelArchitectureWidth,hotelElevation,hotelPlan,hotelGardenX,insideHotel,random} from './WorldConfig.ts';
@@ -20,7 +21,9 @@ export class GardenHotel{
  private beacon=new LighthouseBeacon(550,170,.30);
  private lanterns=new T.MeshStandardMaterial({color:0xffe3b3,emissive:0xffb65e,emissiveIntensity:0});
  private lightPools=new T.MeshBasicMaterial({color:0xffb560,transparent:true,opacity:0,depthWrite:false});
- readonly root=new T.Group();private windows=roomGlass(new T.MeshStandardMaterial({color:0x54706c,roughness:.28,metalness:.12}));
+ readonly root=new T.Group();
+ private windows=roomGlass(new T.MeshStandardMaterial({color:0x54706c,roughness:.28,metalness:.12}),true);
+ private windowSpill:HotelLightVolume;
  constructor(blockers:T.Box3[]){
   const d=hotelIsland,rng=random(d.seed),batches=new Map<T.Material,T.BufferGeometry[]>();this.root.name='Garden Hotel / villa, sea walls and flowering garden';this.root.position.set(d.x,0,d.z);this.root.rotation.y=Math.PI/2;this.root.scale.setScalar(hotelScale);
   const mat=(color:number,roughness=.88)=>new T.MeshStandardMaterial({color,roughness});
@@ -29,6 +32,7 @@ export class GardenHotel{
   const shutters=mat(0xd3c3a1);
   const foliage=[0x3e5931,0x516c36,0x667b3e,0x7f8a47,0x4b6a48,0x8b9858].map(c=>mat(c));
   const flowers=[0xe6c6d5,0xd0b3dc,0xf1e4c0,0xd7bc69,0xe2a6ae,0xadbbd3].map(c=>mat(c));
+  const lamps:HotelLamp[]=[],lanternColour=new T.Color(0xffb873);
 
   let architecture=false;
   const add=(geo:T.BufferGeometry,m:T.Material,x=0,y=0,z=0,r=new T.Euler())=>{
@@ -39,7 +43,15 @@ export class GardenHotel{
    if(geo.index){const name=geo.name,g=geo.toNonIndexed();g.name=name;geo.dispose();geo=g;}
    const p=geo.attributes.position,n=geo.attributes.normal,uv=new Float32Array(p.count*2);
    for(let i=0;i<p.count;i++){const nx=Math.abs(n.getX(i)),ny=Math.abs(n.getY(i)),nz=Math.abs(n.getZ(i));uv[i*2]=(nx>nz?p.getZ(i):p.getX(i))*.05;uv[i*2+1]=(ny>.7?p.getZ(i):p.getY(i))*.05;}
-   geo.setAttribute('uv',new T.BufferAttribute(uv,2));if(m===this.windows)tintGlass(geo,x*37+y*11+z*7);if(geo.name){const mesh=new T.Mesh(geo,m);mesh.name=geo.name;mesh.castShadow=mesh.receiveShadow=true;this.root.add(mesh);return;}const parts=batches.get(m)??[];parts.push(geo);batches.set(m,parts);
+   geo.setAttribute('uv',new T.BufferAttribute(uv,2));
+   if(m===this.windows){
+    const colour=tintGlass(geo,x*37+y*11+z*7,true),centre=geo.boundingBox!.getCenter(new T.Vector3());
+    lamps.push({centre,colour,outward:new T.Vector3(0,0,1).applyEuler(r),reach:17,power:.35});
+   }else if(m===this.lanterns){
+    geo.computeBoundingBox();const bounds=geo.boundingBox!,smallBulb=bounds.max.y-bounds.min.y<.9;
+    lamps.push({centre:bounds.getCenter(new T.Vector3()),colour:lanternColour,reach:smallBulb?7:26,power:smallBulb?.12:.76});
+   }
+   if(geo.name){const mesh=new T.Mesh(geo,m);mesh.name=geo.name;mesh.castShadow=mesh.receiveShadow=true;this.root.add(mesh);return;}const parts=batches.get(m)??[];parts.push(geo);batches.set(m,parts);
   };
   const box=(m:T.Material,x:number,y:number,z:number,w:number,h:number,l:number,rot=0)=>add(new T.BoxGeometry(w,h,l),m,x,y,z,new T.Euler(0,rot,0));
   const cyl=(m:T.Material,x:number,y:number,z:number,r:number,h:number,r2=r,n=12)=>add(new T.CylinderGeometry(r,r2,h,n),m,x,y,z);
@@ -408,13 +420,16 @@ export class GardenHotel{
    const canvas=document.createElement('canvas');canvas.width=512;canvas.height=192;const ctx=canvas.getContext('2d')!;ctx.clearRect(0,0,512,192);ctx.fillStyle='#594732';ctx.font='italic 58px Georgia';ctx.textAlign='center';ctx.fillText('Hotel',256,79);ctx.fillText('Adriano',256,141);const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;const sign=new T.Mesh(new T.PlaneGeometry(28*hotelWidthScale,hotelElevation(23.25)-hotelElevation(12.75)),new T.MeshStandardMaterial({map:texture,transparent:true,depthWrite:false,roughness:.85}));sign.position.set(32*hotelWidthScale,hotelElevation(18),191.16);this.root.add(sign);
   }
   this.root.updateMatrixWorld(true);
+  this.windowSpill=new HotelLightVolume(lamps,this.root.matrixWorld);
+  for(const material of [stone,trim,plaster,roof,wood,iron,lawn,shutters,wallStone])this.windowSpill.illuminate(material);
+  stone.addEventListener('dispose',()=>this.windowSpill.dispose());
   const bounds=(x:number,y:number,z:number,w:number,h:number,l:number)=>blockers.push(new T.Box3(
    new T.Vector3(x-w/2,hotelElevation(y-h/2),z-l/2),
    new T.Vector3(x+w/2,hotelElevation(y+h/2),z+l/2),
   ).applyMatrix4(this.root.matrixWorld));
   for(let z=-187;z<190;z+=6){let min=125,max=-125;for(let x=-125;x<=125;x++)if(insideHotel(x*hotelWidthScale,z)){min=Math.min(min,x);max=Math.max(max,x);}if(max>min)bounds((min+max)/2*hotelWidthScale,10,z,(max-min)*hotelWidthScale,34,6);}bounds(0,67,104,122*hotelArchitectureWidth,80,92);bounds(12*hotelArchitectureWidth,59,42,98*hotelArchitectureWidth,64,56);bounds(0,85,119,15*hotelArchitectureWidth,118,15);bounds(129*hotelWidthScale,16,156,6*hotelWidthScale,23,78);bounds(46*hotelWidthScale,31,-49,22*hotelWidthScale,8,30);bounds(-128*hotelWidthScale,14.95,198,.6*hotelWidthScale,18,.6);
  }
- setNightness(n:number,dt=0,hour=12,humidity=.25){const busy=hour>=18&&hour<23;this.nightBoats.visible=busy||n>.15;this.nightBoats.children.forEach((boat,index)=>{boat.visible=busy||index<3;});this.beacon.update(dt,n,humidity);const dusk=T.MathUtils.smoothstep(n,.15,.8);this.windows.emissiveIntensity=dusk*1.25;this.lanterns.emissiveIntensity=dusk*3;this.lightPools.opacity=dusk*.64;}
+ setNightness(n:number,dt=0,hour=12,humidity=.25){const busy=hour>=18&&hour<23;this.nightBoats.visible=busy||n>.15;this.nightBoats.children.forEach((boat,index)=>{boat.visible=busy||index<3;});this.beacon.update(dt,n,humidity);const dusk=T.MathUtils.smoothstep(n,.15,.8);this.windowSpill.dusk.value=dusk;this.windows.emissiveIntensity=dusk*1.03;this.lanterns.emissiveIntensity=dusk*2.65;this.lightPools.opacity=dusk*.51;}
 }
 /** Warm uneven limestone blocks, filtered with mipmaps to avoid subpixel masonry shimmer. */
 function stoneTexture(){const size=512,pixels=new Uint8Array(size*size*4),rng=random(1903),blocks=Array.from({length:128},()=>rng());for(let y=0;y<size;y++)for(let x=0;x<size;x++){const wy=y+1.1*Math.sin(x*Math.PI/64)+.55*Math.cos(x*Math.PI/16),row=Math.floor(wy/32),xx=(x+(row%2)*32+7*Math.sin(row*1.9)+1.3*Math.sin(y*Math.PI/32)+size)%size,col=Math.floor(xx/64),mortar=xx%64<1.8||(wy+size)%32<1.5;const grain=(rng()-.5)*.045,shade=(blocks[(row*8+col+128)%128]-.5)*.16+grain+.035*Math.sin(x*.025+y*.014),i=(y*size+x)*4;const base=mortar?[.58,.55,.47]:[.83+shade,.78+shade,.66+shade];for(let k=0;k<3;k++)pixels[i+k]=Math.round(T.MathUtils.clamp(base[k],0,1)*255);pixels[i+3]=255;}const t=new T.DataTexture(pixels,size,size,T.RGBAFormat);t.wrapS=t.wrapT=T.RepeatWrapping;t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;t.colorSpace=T.SRGBColorSpace;t.needsUpdate=true;return t;}

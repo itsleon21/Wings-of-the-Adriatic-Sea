@@ -108,6 +108,8 @@ export function prepareAircraftSurface(material:T.MeshPhysicalMaterial,hasAO:boo
  if(m5Hull){material.clearcoat=.52;material.clearcoatRoughness=.22;}
  const finish=/mahogany|wooden|walnut|varnished|spruce/.test(name)?'wood':/radiator|cooling skin/.test(name)?'radiator':/fabric|doped linen/.test(name)?'fabric':/lacquer|enamel/.test(name)?'paint':'';
  const rolledMetal=!propellerMetal&&/brushed duralumin|satin metal fittings|gloster golden metallic skin/.test(name);
+ const formedSkin=mixedSkin||racingRed||name==='gloster golden metallic skin'||name==='wing lacquer'||name==='cowling lacquer'||name==='brushed duralumin alloy';
+ const linenWing=name==='m5 light grey fabric'||name==='m5 doped linen rib tapes'||name==='doped linen';
  const variedFinish=finish==='paint'||finish==='wood'||finish==='radiator'||mixedSkin||rolledMetal;
  // Scene.environment supplies its own intensity, so scale the reflected lobe
  // in the shader as well as roughening the material in the flight model.
@@ -150,6 +152,21 @@ export function prepareAircraftSurface(material:T.MeshPhysicalMaterial,hasAO:boo
     float brushDetail=cos(brushAxis*6.28318)*(1.-smoothstep(.12,.52,fwidth(brushAxis)));
     roughnessFactor=clamp(roughnessFactor+.024*brushDetail,.18,.89);`);
   }
+  if(formedSkin){
+   // Slight pillowing between sheet attachments turns the reflected horizon as
+   // the aircraft banks. Height is in model metres and vanishes below pixel size.
+   shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+    vec2 panelStation=vec2(finishPoint.x*1.46+.08*finishPoint.z,finishPoint.z*1.13+.34*finishPoint.y);
+    vec2 panelEdge=sin(3.14159*panelStation);
+    float skinHeight=.0048*panelEdge.x*panelEdge.x*panelEdge.y*panelEdge.y
+        *(1.-smoothstep(.12,.43,max(fwidth(panelStation.x),fwidth(panelStation.y))));
+    vec3 skinDx=dFdx(-vViewPosition),skinDy=dFdy(-vViewPosition);
+    vec3 skinU=cross(skinDy,normal),skinV=cross(normal,skinDx);
+    float skinDet=dot(skinDx,skinU);
+    if(abs(skinDet)>1.e-9)normal=normalize(normal-(dFdx(skinHeight)*skinU+dFdy(skinHeight)*skinV)/skinDet);`);
+   shader.fragmentShader=shader.fragmentShader.replace('#include <clearcoat_normal_fragment_maps>',
+    '#include <clearcoat_normal_fragment_maps>\n#ifdef USE_CLEARCOAT\nclearcoatNormal=normalize(mix(clearcoatNormal,normal,.72));\n#endif');
+  }
   if(finish){
    const pattern=name.includes('varnished ash')?'finishPoint.x*47.+finishPoint.z*53.+sin(finishPoint.y*4.)*.24':finish==='wood'?'finishPoint.y*72.+sin(finishPoint.x*5.+finishPoint.z*13.)*.53':
     finish==='radiator'?'(finishPoint.x+finishPoint.y)*55.':
@@ -159,11 +176,11 @@ export function prepareAircraftSurface(material:T.MeshPhysicalMaterial,hasAO:boo
     float finishDetail=cos(grainAxis*6.28318)*(1.-smoothstep(.15,.55,fwidth(grainAxis)));
     ${finish==='fabric'?'finishDetail*=cos(finishPoint.z*1400.)*(1.-smoothstep(.9,3.1,fwidth(finishPoint.z*1400.)));':''}
     diffuseColor.rgb*=1.+finishDetail*${finish==='wood'?'.14':finish==='radiator'?'.12':finish==='fabric'?'.07':'.009'};`);
-   if(name==='m5 light grey fabric'||name==='m5 doped linen rib tapes'){
+   if(linenWing){
     // Fabric sags between ribs. Change the lighting normal so the relief
     // follows the sun through a bank, including underneath the upper wing.
     shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-     float ribPhase=finishPoint.x*6.283185/.33;
+     float ribPhase=finishPoint.x*6.283185/${name==='doped linen'?'.39':'.33'};
      float ribVisibility=1.-smoothstep(.6,2.6,fwidth(ribPhase));
      float ribSlope=.064*sin(ribPhase)*ribVisibility;
      vec3 surfaceX=dFdx(-vViewPosition),surfaceY=dFdy(-vViewPosition);
@@ -173,7 +190,7 @@ export function prepareAircraftSurface(material:T.MeshPhysicalMaterial,hasAO:boo
       vec3 spanGradient=(acrossX*dFdx(finishPoint.x)+acrossY*dFdy(finishPoint.x))/area;
       normal=normalize(normal-ribSlope*spanGradient*clamp(length(spanGradient),0.,1.));
      }`);
-    shader.fragmentShader=shader.fragmentShader.replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
+    if(name!=='doped linen')shader.fragmentShader=shader.fragmentShader.replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
      if(finishPoint.y>2.05){
       float r=length(vec2(abs(finishPoint.x)-3.64,finishPoint.z+.47));
       float aa=max(.001,fwidth(r));
@@ -235,6 +252,15 @@ export function prepareAircraftSurface(material:T.MeshPhysicalMaterial,hasAO:boo
   }
   // Preserve a finite base image even at singular thin-metal highlight directions.
   shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`#include <opaque_fragment>
+   #if NUM_DIR_LIGHTS > 0
+    float facing=dot(normal,directionalLights[0].direction);
+    float wingLight=smoothstep(.025,.115,facing)+.43*smoothstep(.61,.71,facing);
+    vec3 pigment=diffuseColor.rgb*(vec3(.42,.45,.68)+wingLight*vec3(.97,.83,.76));
+    float outline=1.-smoothstep(.03,.19,abs(dot(normal,normalize(vViewPosition))));
+    float daylightPaint=aircraftSkySpecular*smoothstep(.35,1.55,directionalLights[0].color.r);
+    gl_FragColor.rgb=mix(gl_FragColor.rgb,pigment,.42*daylightPaint*(1.-metalnessFactor));
+    gl_FragColor.rgb*=1.-.36*outline*daylightPaint;
+   #endif
    if(any(isnan(gl_FragColor.rgb))||any(isinf(gl_FragColor.rgb)))gl_FragColor.rgb=diffuseColor.rgb*.2;
    gl_FragColor.rgb=clamp(gl_FragColor.rgb,vec3(0.),vec3(64.));`);
   if(!hasAO)return;
@@ -255,7 +281,7 @@ export function prepareAircraftSurface(material:T.MeshPhysicalMaterial,hasAO:boo
     sheenSpecularIndirect*=aircraftOcclusion;
    #endif`);
  };
- material.customProgramCacheKey=()=> 'aircraft-finish-v13-'+rolledMetal+'-'+(name==='m5 light grey fabric'||name==='m5 doped linen rib tapes')+'-'+m5Hull+'-'+finish+'-'+hasAO+'-'+racePaint+'-'+mixedSkin+'-'+name.includes('varnished ash');material.needsUpdate=true;
+ material.customProgramCacheKey=()=> 'aircraft-finish-v14-'+rolledMetal+'-'+linenWing+'-'+(name==='doped linen')+'-'+formedSkin+'-'+m5Hull+'-'+finish+'-'+hasAO+'-'+racePaint+'-'+mixedSkin+'-'+name.includes('varnished ash');material.needsUpdate=true;
 }
 
 export function aircraftReflectionStrength(night:number,visibleLight:number,rain:number){

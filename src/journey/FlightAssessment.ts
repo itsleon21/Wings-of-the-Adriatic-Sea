@@ -1,5 +1,5 @@
 import type {Role} from '../upgrades/Workshop.ts';
-export interface Settlement{title:string;role:Role;base:number;bonus:number;total:number;score:number;reputation:number;reason:string;criteria:string[];balance:number}
+export interface Settlement{title:string;role:Role;base:number;bonus:number;total:number;score:number;reputation:number;reason:string;criteria:string[];balance:number;bestScore?:number;scoreReplay?:boolean}
 export class FlightAssessment{
  seconds=0;roughSeconds=0;landingScore:number|undefined;dockingScore:number|undefined;rescueApproach=0;
  reset(){this.seconds=0;this.roughSeconds=0;this.landingScore=undefined;this.dockingScore=undefined;this.rescueApproach=0;}
@@ -24,7 +24,7 @@ export class FlightAssessment{
  return {score,criteria,bonus:Math.round(score/10)*10,reputation:10+(score>=85?5:0),reason};}
 }
 export const reputationContracts=[
- {id:'veteran-rescue',aircraft:'redwing',from:'harbor',to:'lighthouse',title:'资深委托 · 灯塔急件',detail:'救援声望30解锁。穿过松林巡护点，将紧急补给送至灯塔。',stops:[{island:'pine',name:'巡护站确认',altitude:140}],limit:420},
+ {id:'veteran-rescue',aircraft:'redwing',from:'harbor',to:'lighthouse',title:'资深委托 · 灯塔急件',detail:'救援声望30解锁。穿过军港巡护点，将紧急补给送至灯塔。',stops:[{island:'pine',name:'巡护站确认',altitude:140}],limit:420},
  {id:'veteran-tourism',aircraft:'m5',from:'hotel',to:'hotel',title:'贵宾委托 · 双岛观光',detail:'观光声望30解锁。平稳游览珊瑚岛与海岸小镇后返回酒店。',stops:[{island:'coral',name:'珊瑚观景',altitude:120,maxKmh:145},{island:'town',name:'小镇观景',altitude:160,maxKmh:145}]},
- {id:'veteran-racing',aircraft:'mc72',from:'coral',to:'lighthouse',title:'竞速委托 · 海上冲刺',detail:'竞速声望30解锁。通过高速检查点后前往灯塔靠泊。',stops:[{island:'coral',name:'加速检查',altitude:160,minKmh:300},{island:'lighthouse',name:'冲刺检查',altitude:190,minKmh:300}],limit:240}
+ {id:'veteran-racing',aircraft:'mc72',from:'pine',to:'harbor',title:'竞速委托 · 开阔海域复测',detail:'竞速声望30解锁。离开军港后升至高位测速，再到基地外海通过低位检查，减速靠泊。',stops:[{island:'pine',name:'军港高位测速',altitude:360,minKmh:310},{island:'harbor',name:'基地低位测速',altitude:155,minKmh:300}],limit:240}
 ];

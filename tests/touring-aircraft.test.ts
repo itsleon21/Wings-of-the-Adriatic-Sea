@@ -2,10 +2,13 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {BoxGeometry,Group,Line3,Mesh,MeshStandardMaterial,Object3D,ShaderMaterial,Vector3} from 'three';
 import {readFileSync} from 'node:fs';
+import {dayCycleSeconds} from '../src/rendering/TimeOfDay.ts';
 import {TouringAircraft} from '../src/world/TouringAircraft.ts';
 import {mooringSites} from '../src/world/Moorings.ts';
 import {allLandforms} from '../src/world/WorldConfig.ts';
 import {terrainSurfaceHeight} from '../src/world/TerrainSurface.ts';
+
+const secondsPerHour=dayCycleSeconds/24;
 
 test('each shuttle follows its scheduled ports and parks at the base before 19:00',()=>{
  const traffic=new TouringAircraft();
@@ -19,8 +22,8 @@ test('each shuttle follows its scheduled ports and parks at the base before 19:0
  const pier=new Line3(new Vector3(pine.shoreX,0,pine.shoreZ),new Vector3(pine.x,0,pine.z));
  let pineSeconds=0;
  const previous=planes[1].position.clone();
- for(let elapsed=0;elapsed<=790;elapsed+=.25){
-  traffic.update(.25,6+elapsed/60);
+ for(let elapsed=0;elapsed<=13*secondsPerHour+10;elapsed+=.25){
+  traffic.update(.25,6+elapsed/secondsPerHour);
   planes.forEach((plane,index)=>{
    const {x,y,z}=plane.position;
    for(const island of allLandforms){
@@ -37,12 +40,13 @@ test('each shuttle follows its scheduled ports and parks at the base before 19:0
     previous.copy(plane.position);
    }
   });
-  if(elapsed===779)assert.ok(planes.every((plane,index)=>plane.position.equals(berths[index])));
+  if(elapsed===13*secondsPerHour-.25)assert.ok(planes.every((plane,index)=>plane.position.equals(berths[index])));
  }
  assert.deepEqual(visited.map(ports=>[...ports].sort()),[
   ['harbor','hotel'],['coral','harbor','pine'],['harbor','town'],
  ]);
- assert.ok(pineSeconds>=30&&pineSeconds<31);
+ // Comparing adjacent quarter-second samples can miss one interval at the pier.
+ assert.ok(Math.abs(pineSeconds-secondsPerHour/2)<=.25);
  assert.ok(planes.every((plane,index)=>plane.position.equals(berths[index])));
  traffic.update(10,23);
  assert.ok(planes.every((plane,index)=>plane.position.equals(berths[index])));
@@ -53,6 +57,33 @@ test('starting the game at eight shows a Coral service already underway',()=>{
  const coral=traffic.root.children[1],parked=coral.position.clone();
  traffic.update(1/60,8);
  assert.ok(coral.position.distanceTo(parked)>1000);
+});
+test('close formation flight keeps the same pose under irregular render intervals',()=>{
+ const steady=new TouringAircraft(),uneven=new TouringAircraft();
+ const comparePose=()=>{
+  uneven.root.children.forEach((plane,index)=>{
+   const reference=steady.root.children[index];
+   uneven.view(plane.position.clone().add(new Vector3(30,5,-12)));
+   assert.ok(plane.visible);
+   assert.ok(plane.position.distanceTo(reference.position)<1e-6,plane.name+' position');
+   assert.ok(plane.quaternion.angleTo(reference.quaternion)<1e-6,plane.name+' attitude');
+  });
+ };
+ steady.update(1/30,8);
+ uneven.update(1/30,8);
+ const previous=uneven.root.children[1].position.clone();
+ let time=0;
+ for(const milliseconds of [8,41,12,29,4,55,17,8,24,5,48,9,36,7,26,12]){
+  for(let i=0;i<milliseconds;i++){
+   time+=.001;
+   steady.update(.001,8+time/secondsPerHour);
+  }
+  uneven.update(milliseconds/1000,8+time/secondsPerHour);
+  comparePose();
+  const plane=uneven.root.children[1];
+  assert.ok(plane.position.distanceTo(previous)>milliseconds*.005);
+  previous.copy(plane.position);
+ }
 });
 test('each excursion aircraft includes separate near and distant meshes and an animated propeller pivot',()=>{
  for(const id of ['s56','fba17','parasol']){
@@ -65,20 +96,30 @@ test('each excursion aircraft includes separate near and distant meshes and an a
 
 test('NPC aircraft detail is prewarmed and stays stable around the viewing threshold',()=>{
  const traffic=new TouringAircraft();
- const [{group,near,far}]=(traffic as unknown as {planes:{group:Object3D;near:Object3D[];far:Object3D[]}[]}).planes;
+ const [plane]=(traffic as unknown as {planes:{group:Object3D;near:Object3D[];far:Object3D[];fittings?:Object3D}[]}).planes;
+ const {group,near,far}=plane;
  const closeModel=new Object3D(),distantModel=new Object3D();
  near.push(closeModel);far.push(distantModel);
+ const fittings=plane.fittings=new Object3D();
  const view=(distance:number)=>traffic.view(group.position.clone().add(new Vector3(distance*group.scale.x,0,0)));
  traffic.warmLOD(true);
  view(5000);
  assert.equal(group.visible,true);
  assert.equal(closeModel.visible,true);
+ assert.equal(fittings.visible,true);
  traffic.warmLOD(false);
  view(0);
  assert.equal(distantModel.visible,true);
  traffic.endWarmup();
  view(310);
  assert.equal(closeModel.visible,true);
+ assert.equal(fittings.visible,false);
+ view(105);
+ assert.equal(fittings.visible,true);
+ view(135);
+ assert.equal(fittings.visible,true);
+ view(165);
+ assert.equal(fittings.visible,false);
  view(350);
  assert.equal(closeModel.visible,true);
  view(425);
@@ -123,7 +164,8 @@ test('touring rotor uses one shaft rotation, keeps its hub and wooden fittings, 
  assert.equal(fixedFitting.material.transparent,false);
  assert.equal(disc.visible,true);
  assert.ok(disc.material.uniforms.amount.value>.2);
- assert.ok(near.blades.material.opacity<.05);
+ assert.equal(near.blades.visible,true);
+ assert.equal(near.blades.material.opacity,1);
  traffic.view(plane.position.clone().add(new Vector3(700,0,0)));
  assert.equal(near.shaft.visible,false);
  assert.equal(far.shaft.visible,true);

@@ -19,6 +19,23 @@ test('visual water moves with time and fades at dry land without changing mean s
  const sea=new Ocean();sea.setWeather(.85,1,.24,450,3800);const x=harborRunway.x,z=harborRunway.z;sea.update(0);const a=sea.heightAt(x,z);sea.update(1.1);const b=sea.heightAt(x,z);assert.ok(Math.abs(a-b)>.01);
  const d=islands[2];assert.equal(sea.heightAt(d.x,d.z),0);sea.dispose();sea.mesh.geometry.dispose();(sea.mesh.material as T.Material).dispose();
 });
+test('changing wind preserves ripple position and changes only future drift',()=>{
+ const sea=new Ocean();
+ const travel=(sea.mesh.material as T.ShaderMaterial).uniforms.windTravel;
+ sea.setWeather(.25,0,1,450,3800);
+ sea.update(120);
+ const previous=travel.value;
+ sea.setWeather(.85,1,.24,450,3800);
+ sea.update(120);
+ assert.equal(travel.value,previous);
+ sea.update(121);
+ assert.ok(Math.abs(travel.value-previous-(.12+.85*.68))<1e-9);
+ sea.update(0);
+ assert.equal(travel.value,0);
+ sea.dispose();
+ sea.mesh.geometry.dispose();
+ (sea.mesh.material as T.Material).dispose();
+});
 test('wake history remains in world space, follows the shared waves and fades after takeoff',()=>{
  const world=new World(),wake=world.root.getObjectByName('World-space wake / spreading foam ribbons') as T.Mesh;
  const start=new T.Vector3(harborRunway.x,1,harborRunway.z);

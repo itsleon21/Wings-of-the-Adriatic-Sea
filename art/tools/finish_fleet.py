@@ -14,11 +14,12 @@ from mathutils import Matrix, Quaternion, Vector
 from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from airframe_mesh import Surface, normalize, oval
+from airframe_mesh import Surface, normalize, oval, tube
 from rebuild_mc72 import compact
 from refine_airframes import Asset, ROOT
 
 DETAIL = 'Fitted airframe surfaces'
+HARDWARE = 'Deck eyes and hinge straps'
 RACERS = {
     # Wing datum, chordwise length over which the root joins the body, upper skin.
     'mc72': (-.30, (-2.17, -.77), 'MC72 Italian racing lacquer', 'MC72 brass surface radiators'),
@@ -281,7 +282,69 @@ def fitted_details(asset, ident, records):
     doc['meshes'][detail_node['mesh']]=dict(name=DETAIL,primitives=primitives)
 
 
-def bake_visibility(asset):
+def deck_and_wing_fittings(asset, ident, touring):
+    """Seat each bracket on the actual skin. Parent it to the close-detail LOD."""
+    doc=asset.doc
+    records=[p for p in parts(asset) if HARDWARE not in p[0]]
+    names=[m['name'] for m in doc['materials']]
+    metal=next(i for i,name in enumerate(names) if any(term in name.lower() for term in
+        ('machined engine alloy','m5 brass fittings','mc72 float deck fittings','brushed duralumin','satin metal fittings')))
+    mesh=Surface()
+    if ident in RACERS:
+        decks=[[p for p in records if hand in p[0][-1] and 'float' in p[0][-1]]
+               for hand in ('Port','Starboard')]
+    else:
+        hull_name='Varnished topsides' if touring else 'M5 mahogany and white hull' if ident=='m5' else 'Hull lacquer'
+        decks=[[p for p in records if p[0][-1]==('AirframeNear' if touring else 'AircraftBody')
+                and names[p[1]['material']]==hull_name]]
+    for deck_parts in decks:
+        pts=np.vstack([p[2] for p in deck_parts]);low,high=pts.min(axis=0),pts.max(axis=0)
+        x=(low[0]+high[0])*.5
+        deck=tree(deck_parts)
+        for station in ((.095,.92) if ident in RACERS else (.09,) if touring else (.16,)):
+            z=low[2]+(high[2]-low[2])*station
+            width=.070 if ident in RACERS else .10
+            feet=[hit(deck,(x,high[1]+.1,z+direction*width),(0,-1,0)) for direction in (-1,1)]
+            if any(p is None for p in feet):
+                raise ValueError(f'{ident}: missing mooring eye support at {z}')
+            path=[]
+            for angle in np.linspace(0,math.pi,13):
+                t=.5-.5*math.cos(angle)
+                p=feet[0]*(1-t)+feet[1]*t
+                p[1]+=.70*width*math.sin(angle)-.001
+                path.append(p)
+            tube(mesh,path,.012 if ident in RACERS else .016,metal,10)
+            for p in feet:
+                oval(mesh,p,(width*.35,.008,width*.37),metal,12,5)
+    if not touring:
+        fixed=tree(p for p in records if p[0][-1]=='AircraftBody')
+        for hand in ('LeftAileron','RightAileron'):
+            moving=[p for p in records if hand in p[0]]
+            points=np.vstack([p[2] for p in moving]);lo,hi=points.min(axis=0),points.max(axis=0)
+            flap=tree(moving)
+            for fraction in (.24,.77):
+                x=lo[0]+(hi[0]-lo[0])*fraction
+                span=chord_range(flap,x,hi[1]+.17,lo[1]-.02,lo[2]-.02,hi[2]+.03)
+                if not span:continue
+                # Fit the leaves up to the last fixed foil station before the hinge gap.
+                for z in np.arange(span[0],span[0]-.30,-.008):
+                    foot=hit(fixed,(x,hi[1]+.17,z),(0,-1,0))
+                    if foot is not None and lo[1]-.04<=foot[1]<=hi[1]+.15:break
+                else:continue
+                strip(mesh,fixed,x,hi[1]+.17,z-.14,z-.008,.028,.009,metal)
+                for zz in (z-.033,z-.11):
+                    p=hit(fixed,(x,hi[1]+.17,zz),(0,-1,0))
+                    if p is not None:oval(mesh,p+[0,.009,0],(.010,.004,.010),metal,10,5)
+    node=next((n for n in doc['nodes'] if n.get('name')==HARDWARE),None)
+    if node is None:
+        parent=next(n for n in doc['nodes'] if n.get('name')==('CloseFittings' if touring else DETAIL))
+        parent.setdefault('children',[]).append(len(doc['nodes']))
+        node=dict(name=HARDWARE,mesh=len(doc['meshes']))
+        doc['nodes'].append(node);doc['meshes'].append({})
+    doc['meshes'][node['mesh']]=dict(name=HARDWARE,primitives=mesh.pack(asset))
+
+
+def bake_visibility(asset, only_node=None):
     """Cosine-weighted local visibility. Evaluate the two touring LODs separately."""
     records=list(parts(asset))
     groups=([p for p in records if not any(name.endswith('Far') for name in p[0])],
@@ -298,7 +361,8 @@ def bake_visibility(asset):
         opaque=[p for p in group if not any('Propeller' in name for name in p[0])
                 and asset.doc['materials'][p[1]['material']].get('alphaMode','OPAQUE')=='OPAQUE']
         occluders=tree(opaque)
-        for _,prim,vertices,normals,_ in group:
+        for path,prim,vertices,normals,_ in group:
+            if only_node and only_node not in path:continue
             values=np.full((len(vertices),4),255,dtype=np.uint8)
             # UV seams can have duplicate position/normal pairs.
             frames,which=np.unique(np.round(np.column_stack((vertices,normals)),5),axis=0,return_inverse=True)
@@ -318,11 +382,13 @@ def bake_visibility(asset):
             prim['attributes']['COLOR_0']=asset.append(values,'VEC4',5121,True)
 
 
-def finish(path):
+def finish(path, hardware_only=False):
     asset=Asset(path)
-    if path.parent.name!='traffic':
+    touring=path.parent.name=='traffic'
+    if not touring and not hardware_only:
         fitted_details(asset,path.stem,[p for p in parts(asset) if DETAIL not in p[0]])
-    bake_visibility(asset)
+    deck_and_wing_fittings(asset,path.stem,touring)
+    bake_visibility(asset,HARDWARE if hardware_only else None)
     compact(asset)
     tmp=path.with_suffix('.staging')
     asset.save(tmp)
@@ -333,4 +399,4 @@ def finish(path):
 if __name__=='__main__':
     for relative in ('aircraft.glb','m5.glb','mc72.glb','race/s6.glb','race/gloster6.glb','race/m67.glb',
                      'traffic/s56.glb','traffic/fba17.glb','traffic/parasol.glb'):
-        finish(ROOT/relative)
+        finish(ROOT/relative,'--hardware-only' in sys.argv)

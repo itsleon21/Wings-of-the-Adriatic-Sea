@@ -49,3 +49,30 @@ test('invalid saved mail progress and frozen updates cannot advance tutorial che
  journal.update(0,town.berth,true);
  assert.equal(journal.mailProgress?.phase,'departure');
 });
+
+test('desktop reopen restores mission, workshop rewards and highest replay score',async()=>{
+ const {desktopProgressStorage}=await import('../src/journey/ProgressStorage.ts');
+ const {Workshop}=await import('../src/upgrades/Workshop.ts');
+ const disk=storage();
+ const open=()=>desktopProgressStorage(disk,storage());
+ const town=mooringSites.find(s=>s.id==='town')!;
+ const first=new FlightJournal(open());
+ assert(first.accept('post','harbor'));
+ first.update(.1,town.berth,false,'town',0);
+ const previous=first.data.bestScores!.post;
+ const rewards=new Workshop(open());
+ assert.equal(rewards.credits,first.lastSettlement!.total);
+ assert.equal(rewards.reputation.rescue,first.lastSettlement!.reputation);
+ const retry=new FlightJournal(open());
+ assert.deepEqual(retry.data.completed,['post']);
+ assert.equal(retry.replay('post','town'),false);
+ assert(retry.replay('post','harbor'));
+ assert.equal(retry.mailProgress?.phase,'departure');
+ retry.landing(.65,0);retry.docking(0,0);
+ retry.update(.1,town.berth,false,'town',0);
+ const reopened=new FlightJournal(open());
+ assert(reopened.data.bestScores!.post>previous);
+ assert.deepEqual(reopened.data.completed,['post']);
+ assert.equal(reopened.workshop.credits,rewards.credits);
+ assert.equal(reopened.workshop.reputation.rescue,rewards.reputation.rescue);
+});

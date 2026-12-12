@@ -1,4 +1,5 @@
 import {createSettlementOcclusion,settlementContactAO} from './SettlementOcclusion.ts';
+import {karstGrain} from './KarstGrain.ts';
 import type {HousePlot} from '../world/SettlementLayout.ts';
 import {createSettlementLightMap} from './SettlementLightMap.ts';
 import * as T from 'three';
@@ -8,12 +9,7 @@ import {TerrainMaterial,terrainScanFunctions,terrainScanColor,terrainScanNormal,
 export class IslandSurface {
  private contact=createSettlementOcclusion([]);private scans=new TerrainMaterial();readonly ready=this.scans.ready;
  private night={value:0};private district=createSettlementLightMap([]);
- private wetness={value:0};private texture:T.DataTexture;private prepared=new WeakSet<T.Material>();
- constructor(){
-  const size=128,data=new Uint8Array(size*size);let seed=71;
-  for(let y=0;y<size;y++)for(let x=0;x<size;x++){seed=(Math.imul(seed,1664525)+1013904223)|0;data[y*size+x]=Math.round(110+((seed>>>24)/255)*36+Math.sin(x*.29+Math.sin(y*.17))*16+Math.sin(y*.12+x*.05)*12);}
-  this.texture=new T.DataTexture(data,size,size,T.RedFormat);this.texture.wrapS=this.texture.wrapT=T.RepeatWrapping;this.texture.magFilter=T.LinearFilter;this.texture.minFilter=T.LinearMipmapLinearFilter;this.texture.generateMipmaps=true;this.texture.needsUpdate=true;
- }
+ private wetness={value:0};private texture=karstGrain();private prepared=new WeakSet<T.Material>();
  prepare(root:T.Object3D){root.traverse(object=>{if(!(object instanceof T.Mesh))return;for(const material of Array.isArray(object.material)?object.material:[object.material]){
   if(!(material instanceof T.MeshStandardMaterial)||material.userData.aircraftSurface||this.prepared.has(material))continue;this.prepared.add(material);
   const previousCompile=material.onBeforeCompile,previousKey=material.customProgramCacheKey();
@@ -40,7 +36,8 @@ export class IslandSurface {
    shader.fragmentShader='uniform float districtNight;uniform sampler2D districtMap;uniform vec4 districtAreas[2];\n'+shader.fragmentShader;
    const rockAsset=Boolean(material.userData.coastalRock);
    const terrain=Boolean(material.userData.terrainBiome),sand=material.userData.terrainBiome==='sand';
-   const harbor=material.userData.terrainBiome==='harbor',northCoast=material.userData.terrainBiome==='north-coast';
+   const pine=material.userData.terrainBiome==='pine',headland=material.userData.terrainBiome==='headland';
+   const harbor=pine||material.userData.terrainBiome==='harbor',northCoast=material.userData.terrainBiome==='north-coast';
    if(harbor){
     shader.vertexShader='attribute vec3 groundCover; varying vec3 vGroundCover;\n'+shader.vertexShader;
     shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvGroundCover=groundCover;');
@@ -68,20 +65,32 @@ export class IslandSurface {
     float grain=dot(vec3(texture2D(islandGrain,vIslandSurface.yz*.07).r,texture2D(islandGrain,vIslandSurface.xz*.07).r,texture2D(islandGrain,vIslandSurface.xy*.07).r),islandNormal);
     float mottling=texture2D(islandGrain,vIslandSurface.xz*.0031).r;
     ${terrain?`float cliff=smoothstep(.12,.48,1.-surfaceNormal.y);
-    vec3 rock=mix(vec3(.43,.40,.32),vec3(.70,.65,.53),mottling);
-    float strataPhase=vIslandSurface.y*.16+mottling*7.+grain*.45;
+    vec2 regionalUV=vec2(dot(vIslandSurface.xz,vec2(.86,.50)),dot(vIslandSurface.xz,vec2(-.50,.86)));
+    float districtRock=texture2D(islandGrain,regionalUV*vec2(.00042,.00083)).r;
+    float mineral=smoothstep(.37,.65,districtRock+.16*(grain-.5));
+    vec3 rock=mix(vec3(.25,.253,.231),vec3(.62,.56,.445),mineral);
+    float strataPhase=${pine?'(vIslandSurface.y-.105*vIslandSurface.x-.053*vIslandSurface.z)*.54+mottling*1.4':'(vIslandSurface.y-.092*vIslandSurface.x+.047*vIslandSurface.z)*.34+mottling*2.'}+grain*.45;
     float strataAA=max(.03,fwidth(strataPhase));
     float strata=sin(strataPhase)/(1.+strataAA*strataAA*4.);
-    vec2 cliffUV=vec2(dot(vIslandSurface.xz,normalize(vec2(.61,.79)))*.11,vIslandSurface.y*.022);
-    float weathering=texture2D(islandGrain,cliffUV).r;
-    rock*=.91+.045*strata+.19*weathering;
+    vec2 cliffUV=vec2((regionalUV.x*.68+regionalUV.y*.45)/141.,(vIslandSurface.y-.12*regionalUV.y)/103.);
+    vec4 karst=texture2D(islandGrain,cliffUV+.07*vec2(mottling,districtRock));
+    float weathering=karst.b;
+    float bedTrace=smoothstep(.48,.72,karst.a);
+    rock*=.86+.13*weathering+.13*karst.a+.031*strata*bedTrace;
+    ${!sand?`rock*=1.-.43*karst.g;
+    rock=mix(rock,rock*vec3(.64,.71,.66),smoothstep(.48,.77,weathering)*.64);`:''}
     float waterline=1.-smoothstep(.3,4.2,vIslandSurface.y+grain*.7);
     rock*=mix(vec3(1.),vec3(.57,.62,.60),waterline);
     rock=mix(rock,rock*vec3(.76,.79,.74),smoothstep(.57,.68,weathering)*.45);
-    vec3 grass=mix(vec3(.13,.25,.065),vec3(.27,.36,.105),mottling);
+    vec3 grass=mix(vec3(.062,.113,.047),vec3(.225,.244,.111),smoothstep(.36,.65,districtRock*.72+mottling*.28));
     vec3 beach=mix(vec3(.49,.45,.34),vec3(.83,.74,.56),smoothstep(.6,3.8,vIslandSurface.y+grain*.8));
     float grassBreak=texture2D(islandGrain,vIslandSurface.xz*.018).r;
     float exposed=smoothstep(.57,.7,grassBreak)*smoothstep(10.,35.,vIslandSurface.y)*.34;
+    ${headland?`float seaward=surfaceNormal.x*.84+surfaceNormal.z*.54;
+    float weatherFace=smoothstep(.12,.52,seaward)*smoothstep(.028,.22,1.-surfaceNormal.y);
+    float shelf=smoothstep(.30,.65,karst.a+.16*(mineral-.5)-.23*karst.g);
+    exposed=max(exposed,weatherFace*(.42+.58*shelf));
+    grass=mix(grass,grass*vec3(.59,.70,.66),smoothstep(.26,.76,-seaward)*.69);`:''}
     ${harbor?`grass=mix(grass*.83,grass*vec3(.53,.60,.59),vGroundCover.x*.86);
     grass=mix(grass,vec3(.29,.31,.13),vGroundCover.z*.54);
     rock*=mix(.78,1.,vGroundCover.y);
@@ -93,8 +102,10 @@ export class IslandSurface {
     rock=mix(rock,vec3(.70,.68,.59),.59);
     exposed=max(exposed,(1.-scrub)*smoothstep(12.,64.,vIslandSurface.y)*.72);
     beach=mix(vec3(.44,.43,.39),vec3(.76,.74,.65),smoothstep(.23,.78,grain+weathering*.18));`:''}
-    vec3 inland=mix(grass,rock,max(cliff,exposed));
+    float mineralExposure=max(cliff,exposed);
+    vec3 inland=mix(grass,rock,mineralExposure);
     diffuseColor.rgb=mix(beach,inland,smoothstep(${sand?'4.,18.':'3.,12.'},vIslandSurface.y));
+    diffuseColor.rgb=mix(diffuseColor.rgb,rock,mineralExposure*(1.-smoothstep(3.,12.,vIslandSurface.y)));
     ${harbor?`float bareCoast=vGroundCover.y*smoothstep(.07,.29,1.-surfaceNormal.y);
     diffuseColor.rgb=mix(diffuseColor.rgb,rock,bareCoast*.96);`:''}`:''}
     ${rockAsset?`vec3 mineral=mix(vec3(.72,.70,.63),vec3(1.06,1.02,.91),smoothstep(.30,.72,mottling));
@@ -153,12 +164,25 @@ export class IslandSurface {
     if(vBuildingSurface==4.)roughnessFactor=.47;
     if(vBuildingSurface==5.)roughnessFactor=mix(.89,.60,islandWetness);`:''}
    `);
+   // Keep contact shadows and window lighting while grouping sunlit and shaded planes.
+   shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',` 
+    #if NUM_DIR_LIGHTS > 0
+     float sunlightBand=dot(normal,directionalLights[0].direction);
+     float summerLight=(1.-districtNight)*(1.-islandWetness)*smoothstep(.32,1.6,directionalLights[0].color.r);
+     vec3 ink=diffuseColor.rgb;
+     float leaves=smoothstep(.01,.085,ink.g-max(ink.r,ink.b)*.89);
+     ink=mix(ink,ink*vec3(1.08,1.28,.90),leaves);
+     vec3 shade=mix(vec3(.31,.44,.66),vec3(.89,.96,1.),smoothstep(.04,.14,sunlightBand));
+     shade+=vec3(.47,.38,.21)*smoothstep(.54,.65,sunlightBand);
+     outgoingLight=mix(outgoingLight,ink*shade+totalEmissiveRadiance,.39*summerLight*(1.-metalnessFactor));
+    #endif
+    #include <opaque_fragment>`);
    // An extra shallow veil gives distant headlands soft bases while ridges stay legible.
    shader.fragmentShader=shader.fragmentShader.replace('#include <fog_fragment>',`#include <fog_fragment>
     #ifdef USE_FOG
      float marineDistance=length(cameraPosition.xz-vIslandSurface.xz);
      float marineLayer=1.-smoothstep(12.,170.,vIslandSurface.y);
-     float marineVeil=smoothstep(700.,4400.,marineDistance)*mix(.49,.16,districtNight)*marineLayer;
+     float marineVeil=smoothstep(900.,4650.,marineDistance)*mix(.27,.15,districtNight)*marineLayer;
      gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,marineVeil);
     #endif`);
    if(rockAsset)shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>

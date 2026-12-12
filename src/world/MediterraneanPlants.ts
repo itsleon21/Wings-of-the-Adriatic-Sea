@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {islands,pineStreamX,pineGrove,random,terrainHeight,townPoint} from './WorldConfig.ts';
+import {islands,pineGrove,random,terrainHeight,townPoint} from './WorldConfig.ts';
 import {terrainSurfaceHeight} from './TerrainSurface.ts';
 import {inTakeoffChannel} from './IslandDetails.ts';
 import {marineWindDirection} from './MarineWind.ts';
@@ -32,9 +32,7 @@ export function addMediterraneanPlants(root:T.Group,occupied:(x:number,z:number,
     const pocket=Math.sin((x-d.x)*.017+species.length)*Math.cos((z-d.z)*.014+d.seed);
     if(settled&&tree&&pocket<-.40)continue;
     if(species==='poplar'&&(h>38||slope>.28))continue;
-    const streamZ=(z-d.z)/d.rz;
-    if(d.id==='pine'&&streamZ>=-.51&&streamZ<1&&Math.abs(x-d.x-pineStreamX(streamZ)*d.rx)<8)continue;
-    if(forest&&tree&&rng()>.10+.83*pineGrove(x-d.x,z-d.z))continue;
+    if(forest&&tree&&rng()>.10+.83*pineGrove(z-d.z,d.x-x))continue;
     if(settled&&tree){
      const habitat=d.id==='harbor'?harborGroundCover(z-d.z,d.x-x):townGroundCover(-lx,-lz);
      const orchardTree=species==='olive'||species==='fig'||species==='poplar';

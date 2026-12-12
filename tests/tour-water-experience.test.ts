@@ -44,8 +44,8 @@ test('liftoff drips continue briefly, freeze on pause and clear completely on re
  const initial=active();p.y=3;
  for(let i=0;i<20;i++)fx.update(1/60,p,0,20,false,0,'m5');
  assert(active()>initial);
- const before=Array.from(drops.geometry.attributes.position.array);
- fx.update(0,p,0,20,false,0,'m5');assert.deepEqual(Array.from(drops.geometry.attributes.position.array),before);
+ const before=Array.from(drops.geometry.attributes.dropCenter.array);
+ fx.update(0,p,0,20,false,0,'m5');assert.deepEqual(Array.from(drops.geometry.attributes.dropCenter.array),before);
  for(let i=0;i<180;i++)fx.update(1/60,p,0,20,false,0,'m5');
  assert.equal(active(),0);fx.reset();assert.equal(active(),0);sea.dispose();
 });

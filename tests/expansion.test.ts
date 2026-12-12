@@ -32,7 +32,7 @@ test('all seven moorings have deep, unobstructed berths and an open water approa
 });
 test('time changes are frame independent, wrap midnight, and stop completely on pause',()=>{
  for(const fps of[30,60,120])for(const id of timeIds){const c=new TimeOfDay();c.select(id);for(let i=0;i<fps*20;i++)c.update(1/fps,true);assert.ok(Math.abs(c.hour-new TimeOfDay(id).hour)<.01);const hour=c.hour;c.update(90,false);assert.equal(c.hour,hour);assert.equal(c.selection,id);}
- const c=new TimeOfDay('night');c.setAutomatic(true);c.update(120,true);assert.ok(Math.abs(c.hour-1)<1e-8);for(const id of timeIds){const d=new TimeOfDay(id).current;assert.ok(d.direction.every(Number.isFinite));assert.ok(d.day>=0&&d.day<=1);}assert.ok(daylightAt(12).day>daylightAt(7).day);assert.equal(daylightAt(23).nightness,1);
+ const c=new TimeOfDay('night');c.setAutomatic(true);c.update(175,true);assert.ok(Math.abs(c.hour-1)<1e-8);for(const id of timeIds){const d=new TimeOfDay(id).current;assert.ok(d.direction.every(Number.isFinite));assert.ok(d.day>=0&&d.day<=1);}assert.ok(daylightAt(12).day>daylightAt(7).day);assert.equal(daylightAt(23).nightness,1);
 });
 test('beacon rotates through real cone volumes, freezes on pause, and lights only after dusk',()=>{
  const b=new LighthouseBeacon();b.update(2,1);const angle=b.rotation;assert.ok(angle>0);b.update(0,1);assert.equal(b.rotation,angle);const beams:T.Mesh[]=[];b.root.traverse(o=>{if(o instanceof T.Mesh&&o.name.includes('cone'))beams.push(o);});assert.equal(beams.length,2);for(const m of beams){assert.equal(m.geometry.type,'ConeGeometry');assert.ok((m.material as T.ShaderMaterial).uniforms.strength.value>0);}b.update(1,0);for(const m of beams)assert.equal((m.material as T.ShaderMaterial).uniforms.strength.value,0);
@@ -43,11 +43,11 @@ test('both villages contain multiple compact hamlets separated by unbuilt gaps',
  assert.ok(islands.some(d=>d.id!=='harbor'&&Math.hypot(d.x,d.z)<1800));
 });
 
-test('automatic day-night cycle completes in 24 active minutes independently of frame rate',()=>{
- for(const fps of [30,60,120]){const c=new TimeOfDay('noon');for(let i=0;i<fps*1440;i++)c.update(1/fps,true);assert.ok(Math.abs(c.hour-12)<1e-7);c.update(50,false);assert.ok(Math.abs(c.hour-12)<1e-7);}
+test('automatic day-night cycle completes in 35 active minutes independently of frame rate',()=>{
+ for(const fps of [30,60,120]){const c=new TimeOfDay('noon');for(let i=0;i<fps*35*60;i++)c.update(1/fps,true);assert.ok(Math.abs(c.hour-12)<1e-7);c.update(50,false);assert.ok(Math.abs(c.hour-12)<1e-7);}
 });
 
-test('sixty active real seconds advance exactly one game hour, with midnight wrap',()=>{const c=new TimeOfDay('night');c.update(60,true);assert.ok(Math.abs(c.hour)<1e-8);const before=c.hour;c.update(60,false);assert.equal(c.hour,before);});
+test('87.5 active real seconds advance exactly one game hour, with midnight wrap',()=>{const c=new TimeOfDay('night');c.update(87.5,true);assert.ok(Math.abs(c.hour)<1e-8);const before=c.hour;c.update(60,false);assert.equal(c.hour,before);});
 
 test('fresh flight starts at 08:00 and explicit dawn and noon presets keep their own hours',()=>{
  const clock=new TimeOfDay();

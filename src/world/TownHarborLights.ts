@@ -2,6 +2,7 @@ import * as T from 'three';import {mergeGeometries} from 'three/addons/utils/Buf
 import {islands,townYaw} from './WorldConfig.ts';import {breakwaterLayout} from './IslandDetails.ts';
 /** Two small lighthouses per bay, with selective real illumination and soft lens halos. */
 export class TownHarborLights{
+ get activeLights():readonly T.PointLight[]{return this.lights;}
  readonly root=new T.Group();readonly bounds:T.Box3[]=[];readonly waterLights:T.Vector4[]=[];
  private lenses:T.MeshBasicMaterial[]=[];private halos:T.SpriteMaterial[]=[];private sites:T.Vector3[]=[];private lights=[0,1].map(()=>new T.PointLight(0xffd08c,0,150,2));private lightPower=[0,0];private strength=0;
  constructor(){

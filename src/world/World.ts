@@ -1,3 +1,6 @@
+import {addPineCliffs} from './PineCliffs.ts';
+import {addPineRuins,pineRuinClearance} from './PineRuins.ts';
+import type {PropellerLight} from '../aircraft/PropellerDisc.ts';
 import {aircraftReflectionStrength} from '../rendering/AircraftSurface.ts';
 import {TrafficWake} from './TrafficWake.ts';
 import {TouringAircraft} from './TouringAircraft.ts';
@@ -6,7 +9,7 @@ import {addNorthernHinterland,addNorthCoastDetails} from './NorthCoastDetails.ts
 import {harborPoint} from './WorldConfig.ts';
 import {CoastalLandmarks} from './CoastalLandmarks.ts';
 import {coastalLandmarkOccupied} from './CoastalLandmarkSites.ts';
-import {lighthouseArchitecture} from './LighthouseArchitecture.ts';
+import {lighthouseArchitecture,lighthouseCottageFoundation} from './LighthouseArchitecture.ts';
 import {CoralBonfire,inCoralClearing} from './CoralBonfire.ts';
 import {CoveCamp} from './CoveCamp.ts';
 import {GardenHotel} from './GardenHotel.ts';
@@ -23,7 +26,7 @@ import {Moorings,mooringSites,inCoralReefApproach} from './Moorings.ts';
 import {LighthouseBeacon} from './LighthouseBeacon.ts';
 import {CoastalDetail} from './CoastalDetail.ts';
 import {Seabirds} from './Seabirds.ts';
-import { islands,northCoast,allLandforms,terrainHeight,random,terrainRadii,townLocal,townPoint,covePoint,terrainSegments,pineStreamX,pineStreamLevel,pineGrove } from './WorldConfig.ts';
+import { islands,northCoast,allLandforms,terrainHeight,random,terrainRadii,townLocal,townPoint,covePoint,terrainSegments,pineGrove } from './WorldConfig.ts';
 import type { IslandDefinition } from './WorldConfig.ts';
 import {buildCoveArch,insideCoveArch,addCoveLandmarks} from './CoveIsland.ts';
 import {addCoralBiome,addCoralReefLinks,addOutpostIslands} from './ArchipelagoDetails.ts';
@@ -36,6 +39,8 @@ import {addIslandDetails,waterfrontPoint,inTakeoffChannel} from './IslandDetails
 import {buildSettlementLayout,layoutOccupied} from './SettlementLayout.ts';
 import {SettlementRenderer} from './SettlementRenderer.ts';
 import {terrainSurfaceHeight} from './TerrainSurface.ts';
+import {TerrainMeshLod} from './TerrainMeshLod.ts';
+import {HarborObstacles} from './HarborObstacles.ts';
 import {harborGroundCover,townGroundCover} from './HarborRelief.ts';
 import {HarborWindsock} from './HarborWindsock.ts';
 export class World {
@@ -57,27 +62,39 @@ export class World {
   return source;
  }
  get touringAircraftOnChart(){return this.touring.chart;}
+ get escortService(){return this.touring.escortService;}
  get escortBoat(){return this.touring.escortBoat;}
- setAircraftLight(night:number,celestialLight:number,rain:number){
+ setAircraftLight(night:number,celestialLight:number,rain:number,light:PropellerLight){
+  for(const [index,lamp] of this.townHarborLights.activeLights.entries()){
+   const {x,y,z}=lamp.position;
+   light.lamps[index].set(x,y,z,Math.min(.75,lamp.intensity/64));
+  }
+  const beacon=this.beacon.root.position;
+  light.beacon.set(beacon.x,beacon.y,beacon.z,T.MathUtils.smoothstep(night,.15,.75)*.85);
+  light.beam.copy(this.beacon.beamDirection);
   this.touring.skySpecular.value=aircraftReflectionStrength(night,celestialLight,rain);
+  this.touring.setPropellerLight(light);
+  this.hotel.mooredAircraft.setPropellerLight(light);
   this.hotel.mooredAircraft.setNightness(night,celestialLight,rain);
  }
  private landmarks:CoastalLandmarks;private camp=new CoveCamp();private coralFire=new CoralBonfire();private hotel:GardenHotel;private townHarborLights=new TownHarborLights();private traffic:SeaTraffic;private touring=new TouringAircraft();private outpostWindows:T.MeshStandardMaterial[]=[];readonly moorings:Moorings;private churches:Church[]=[];private beacon=new LighthouseBeacon();
  readonly root=new T.Group(); readonly ocean=new Ocean();private trafficWake=new TrafficWake(this.ocean);private waterInteraction=new WaterInteraction(this.ocean);
  private settlements:SettlementRenderer[]=[];private coastalDetail:CoastalDetail;private birds=new Seabirds();
+ private terrainLevels:TerrainMeshLod[]=[];
  private updateCanopy?:(position:T.Vector3)=>void;
  private layouts=new Map(islands.map(d=>[d.id,buildSettlementLayout(d)]));
  private churchSites=islands.filter(d=>d.id==='harbor'||d.id==='town').map(churchSite);
  private lighthouseIsland=islands.find(d=>d.id==='lighthouse')!;
  private lighthouseJetty=mooringSites.find(m=>m.id==='lighthouse')!;
  private lighthousePath=lighthouseTrail(this.lighthouseIsland,this.lighthouseJetty);
- private occupied=(x:number,z:number,padding=0)=>inCoralClearing(x,z,padding)||lighthouseTrailClearance(this.lighthouseIsland,this.lighthousePath,x,z,padding)||coastalLandmarkOccupied(x,z,padding)||[...this.layouts.values()].some(layout=>layoutOccupied(layout,x,z,padding))||this.churchSites.some(p=>Math.hypot(x-p.x,z-p.z)<36+padding);
+ private pineIsland=islands.find(d=>d.id==='pine')!;
+ private occupied=(x:number,z:number,padding=0)=>pineRuinClearance(this.pineIsland,x,z,padding)||inCoralClearing(x,z,padding)||lighthouseTrailClearance(this.lighthouseIsland,this.lighthousePath,x,z,padding)||coastalLandmarkOccupied(x,z,padding)||[...this.layouts.values()].some(layout=>layoutOccupied(layout,x,z,padding))||this.churchSites.some(p=>Math.hypot(x-p.x,z-p.z)<36+padding);
  private channelMarkers:T.Mesh[]=[];private rocks:T.InstancedMesh[]=[];private boats:T.Group[]=[];assetStatus='程序场景';
  private boatClock?:number;private boatDayOffset=0;
  private trafficHour=12;
  private sailingBoat?:T.Group;private sailingBounds=new T.Box3();private sailingLocalBounds=new T.Box3();
- private landingGrid=new Map<string,T.Box3[]>();private landingGridTime=-Infinity;private landingBlockCount=-1;
- private collisionDirection=new T.Vector3();private collisionPoint=new T.Vector3();private collisionRay=new T.Ray();
+ private obstacles:HarborObstacles;
+ private collisionDirection=new T.Vector3();private collisionRay=new T.Ray();
  private blockers:T.Box3[]=[]; private time=0;
  private windsock=new HarborWindsock(this.blockers);
  updateWind(dt:number,speed:number){this.windsock.update(dt,speed);this.traffic.setWind(speed);}
@@ -89,18 +106,8 @@ export class World {
   this.root.add(this.windsock.root);
   for(const d of islands){this.terrain(d);this.vegetation(d);if(d.id==='harbor'||d.id==='town')this.settlement(d);if(d.id==='lighthouse')this.lighthouse(d);}
   const pine=islands.find(d=>d.id==='pine')!;
-  const streamVertices:number[]=[];
-  const point=(nz:number,side:number)=>{
-   const x=pine.x+pineStreamX(nz)*pine.rx+side*(4+3*T.MathUtils.smoothstep(nz,-.5,.45));
-   return [x,pineStreamLevel(nz)+.14,pine.z+nz*pine.rz];
-  };
-  for(let i=0;i<148;i++){
-   const a=-.50+i*.01,b=a+.01;
-   streamVertices.push(...point(a,-1),...point(b,-1),...point(a,1),...point(a,1),...point(b,-1),...point(b,1));
-  }
-  const streamBed=new T.BufferGeometry();
-  streamBed.setAttribute('position',new T.Float32BufferAttribute(streamVertices,3));streamBed.computeVertexNormals();
-  const stream=new T.Mesh(streamBed,new T.MeshStandardMaterial({color:0x50968b,roughness:.30,metalness:.12}));stream.name='Pine Island / mountain stream';stream.receiveShadow=true;this.root.add(stream);
+  addPineRuins(this.root,pine,this.blockers);
+  addPineCliffs(this.root,pine,this.blockers);
   this.terrain(northCoast);addNorthernHinterland(this.root);addNorthCoastDetails(this.root);
   addOutpostIslands(this.root,this.blockers);addMediterraneanPlants(this.root,this.occupied,update=>this.updateCanopy=update);this.arch();this.buoys();this.distantIslands();addIslandDetails(this.root,this.blockers,this.occupied);this.coastalDetail=new CoastalDetail(this.blockers,this.occupied);this.root.add(this.coastalDetail.root,this.birds.mesh);
   const boat=this.traffic.buildOffshoreFishingBoat();
@@ -114,6 +121,7 @@ export class World {
   this.ocean.setTownPier(townPier.shoreX,townPier.shoreZ,townPier.dx,townPier.dz,townPier.length);
   this.moorings=new Moorings(this.blockers);this.blockers.push(...this.townHarborLights.bounds);this.ocean.setHarborLights(this.townHarborLights.waterLights,this.moorings.waterLights);this.root.add(this.townHarborLights.root,this.moorings.root,this.beacon.root,new IslandIdentity().root);this.root.traverse(o=>{if(o instanceof T.Mesh&&o.userData.nightWindow)this.outpostWindows.push(o.material as T.MeshStandardMaterial);});
 
+  this.obstacles=new HarborObstacles(this.blockers,[...this.traffic.bounds,this.sailingBounds]);
  }
  private terrain(d:IslandDefinition){
   const {rx,rz}=terrainRadii(d),sizeX=rx*2.25,sizeZ=rz*2.25,n=terrainSegments(d),geo=new T.PlaneGeometry(sizeX,sizeZ,n,n);geo.rotateX(-Math.PI/2);
@@ -124,15 +132,16 @@ export class World {
    for(let i=0;i<pos.count;i++){
     const x=pos.getX(i),z=pos.getZ(i);
     const local=d.id==='town'?townLocal(d,x+d.x,z+d.z):undefined;
-    const zone=d.id==='pine'?{grove:pineGrove(x,z),limestone:0,orchard:0}:local?townGroundCover(d.x-local.x,d.z-local.z):harborGroundCover(z,-x);
+    const zone=d.id==='pine'?{grove:pineGrove(z,-x),limestone:Math.max(.25,.92-pineGrove(z,-x)*.7),orchard:0}:local?townGroundCover(d.x-local.x,d.z-local.z):harborGroundCover(z,-x);
     cover.set([zone.grove,zone.limestone,zone.orchard],i*3);
    }
    geo.setAttribute('groundCover',new T.BufferAttribute(cover,3));
   }
   geo.computeVertexNormals();
   const material=new T.MeshStandardMaterial({color:0xffffff,roughness:1,flatShading:false});
-  material.userData.terrainBiome=d.id==='north-coast'?'north-coast':d.id==='coral'?'sand':geo.hasAttribute('groundCover')?'harbor':'limestone';
+  material.userData.terrainBiome=d.id==='lighthouse'?'headland':d.id==='north-coast'?'north-coast':d.id==='coral'?'sand':d.id==='pine'?'pine':geo.hasAttribute('groundCover')?'harbor':'limestone';
   const mesh=new T.Mesh(geo,material);mesh.position.set(d.x,0,d.z);mesh.name=`${d.name} / continuous limestone terrain`;mesh.receiveShadow=mesh.castShadow=true;this.root.add(mesh);
+  this.terrainLevels.push(new TerrainMeshLod(mesh,n));
  }
  private vegetation(d:IslandDefinition){
   if(d.id==='coral'){addCoralBiome(this.root,d);addCoralReefLinks(this.root,d,this.blockers);}
@@ -140,12 +149,12 @@ export class World {
  }
  private coastalRocks(d:IslandDefinition){
   const rng=random(d.seed+57),dummy=new T.Object3D();
-  const rockCount=d.id==='harbor'?36:d.id==='pine'?36:d.id==='lighthouse'?150:d.id==='coral'?100:110,rocks=new T.InstancedMesh(new T.DodecahedronGeometry(1,0),new T.MeshStandardMaterial({color:0xaaa58f,flatShading:true,roughness:.95}),rockCount);
+  const rockCount=d.id==='harbor'?36:d.id==='pine'?36:d.id==='lighthouse'?46:d.id==='coral'?100:110,rocks=new T.InstancedMesh(new T.DodecahedronGeometry(1,0),new T.MeshStandardMaterial({color:0xaaa58f,flatShading:true,roughness:.95}),rockCount);
   let rockPlaced=0;
   for(let attempt=0;rockPlaced<rockCount&&attempt<rockCount*8;attempt++){
    const a=rng()*Math.PI*2,r=d.id==='coral'?.65+rng()*.55:.93+rng()*.22,x=d.x+Math.cos(a)*d.rx*r,z=d.z+Math.sin(a)*d.rz*r;
    const p=d.id==='town'?townPoint(d,x,z):d.id==='cove'?covePoint(d,x,z):{x,z},h=terrainHeight(d,p.x,p.z);
-   if(d.id==='pine'&&Math.cos(a*2+.67)<.43)continue;
+   if(d.id==='pine'&&(Math.cos(a*2+.67)<.43||z>d.z&&Math.abs(x-d.x)<180))continue;
    if(d.id==='harbor'&&harborGroundCover(z-d.z,d.x-x).limestone<.45)continue;
    if(d.id==='coral'&&(inCoralReefApproach(x,z)||inCoralClearing(x,z,6)))continue;
    if(d.id==='lighthouse'&&lighthouseTrailClearance(d,this.lighthousePath,p.x,p.z,18)||inTownHarborApproach(d,p.x,p.z,25)||inTakeoffChannel(d,x,z,45)||(d.id==='cove'&&x>d.x+130&&Math.abs(z-d.z+55)<85)||h>-.5)continue;
@@ -157,7 +166,7 @@ export class World {
  }
  private mesh(geo:T.BufferGeometry,color:number,x:number,y:number,z:number){const mesh=new T.Mesh(geo,new T.MeshStandardMaterial({color,roughness:.85}));mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;this.root.add(mesh);return mesh;}
  private settlement(d:IslandDefinition){
-  const settlement=new SettlementRenderer(d,this.layouts.get(d.id)!,this.blockers);this.settlements.push(settlement);this.root.add(settlement.root);
+  const settlement=new SettlementRenderer(d,this.layouts.get(d.id)!,this.blockers);this.settlements.push(settlement);this.root.add(settlement.root);this.ocean.registerSettlement(settlement.root);
   const church=new Church(d,this.blockers);this.churches.push(church);this.root.add(church.root);
   // Three basin vessels per public harbour are managed by SeaTraffic.
 
@@ -166,8 +175,8 @@ export class World {
   this.root.add(lighthouseArchitecture(d),buildLighthouseTrail(d,this.lighthousePath,this.lighthouseJetty));
   const h=terrainHeight(d,d.x,d.z);
   this.blockers.push(new T.Box3(new T.Vector3(d.x-12,h,d.z-12),new T.Vector3(d.x+12,h+79,d.z+12)));
-  const x=d.x+lighthouseCottageOffset.x,z=d.z+lighthouseCottageOffset.z,cottageHeight=terrainHeight(d,x,z);
-  this.blockers.push(new T.Box3(new T.Vector3(x-12,cottageHeight-9,z-10),new T.Vector3(x+12,cottageHeight+21,z+10)));
+  const x=d.x+lighthouseCottageOffset.x,z=d.z+lighthouseCottageOffset.z,{floor,bottom}=lighthouseCottageFoundation(d);
+  this.blockers.push(new T.Box3(new T.Vector3(x-12,bottom,z-10),new T.Vector3(x+12,floor+21,z+10)));
  }
  private arch(){this.root.add(buildCoveArch(islands[3]));addCoveLandmarks(this.root,islands[3],this.blockers);}
  private buoys(){const d=islands[0];for(let i=0;i<8;i++){const {x,z}=harborPoint(d,d.x+i*54,d.z+610);this.channelMarkers.push(this.mesh(new T.ConeGeometry(1.8,3.5,8),i%2?0xd6bb69:0xb44e36,x,1.5,z));}}
@@ -226,38 +235,35 @@ export class World {
  get nightLampSites(){return this.settlements.flatMap(s=>s.nightLampSites);}
  get lightStatus(){return this.settlements.map(s=>s.lightStatus);}
  private readonly waterSurface=(x:number,z:number)=>this.ocean.surfaceAt(x,z);
- private readonly touringWaveHeight=(x:number,z:number)=>this.ocean.heightAt(x,z);
+ private readonly touringWaveHeight=(x:number,z:number,secondsBehind:number)=>this.ocean.surfaceAt(x,z,this.time-secondsBehind).height;
  setTimeOfDay(dt:number,nightness:number,hour=12,humidity=.25){this.trafficHour=hour;this.camp.setNightness(nightness,dt);this.coralFire.update(nightness,dt);this.hotel.setNightness(nightness,dt,hour,humidity);this.waterInteraction.setNightness(nightness);this.townHarborLights.setNightness(nightness);this.traffic.setNightness(nightness,hour);for(const material of this.outpostWindows){material.emissiveIntensity=T.MathUtils.smoothstep(nightness,.25,.8)*1.4;}for(const settlement of this.settlements)settlement.setNightness(nightness);this.beacon.update(dt,nightness,humidity);this.ocean.setBeacon(this.beacon.root.position,this.beacon.beamDirection,T.MathUtils.smoothstep(nightness,.15,.75));this.moorings.setNightness(nightness);for(const church of this.churches)church.setNightness(nightness);}
  warmBuildingLOD(detail:boolean){this.touring.warmLOD(detail);this.landmarks.warmView();for(const settlement of this.settlements)settlement.warmLOD(detail);}
  endBuildingWarmup(){this.touring.endWarmup();for(const settlement of this.settlements)settlement.endWarmup();}
- updateView(position:T.Vector3,fov=58){this.hotel.mooredAircraft.updateDetail(position);this.touring.view(position);this.moorings.updateView(position);this.townHarborLights.updateView(position,this.moorings.waterLights);this.landmarks.updateView(position);this.coastalDetail.updateView(position);this.updateCanopy?.(position);const projectionScale=Math.tan(Math.PI*58/360)/Math.tan(Math.PI*fov/360);for(const settlement of this.settlements)settlement.updateLOD(position,projectionScale);}
+ updateView(position:T.Vector3,fov=58,viewportHeight=720){
+  this.hotel.mooredAircraft.updateDetail(position);this.touring.view(position);this.moorings.updateView(position);this.townHarborLights.updateView(position,this.moorings.waterLights);this.landmarks.updateView(position);this.coastalDetail.updateView(position);this.updateCanopy?.(position);
+  const halfAngle=Math.tan(Math.PI*fov/360),projectionScale=Math.tan(Math.PI*58/360)/halfAngle;
+  for(const settlement of this.settlements)settlement.updateLOD(position,projectionScale);
+  const pixelSize=2*halfAngle/Math.max(1,viewportHeight);
+  for(const terrain of this.terrainLevels)terrain.update(position,pixelSize);
+ }
+ disposeInactiveTerrain(){for(const terrain of this.terrainLevels)terrain.disposeInactive();}
  heightAt(x:number,z:number){let h=-20;for(const d of allLandforms)h=Math.max(h,terrainSurfaceHeight(d,x,z));return h;}
  collides(from:T.Vector3,to:T.Vector3){
   const distance=from.distanceTo(to),samples=Math.max(1,Math.ceil(distance/3));
   for(let i=0;i<=samples;i++){const t=i/samples,x=T.MathUtils.lerp(from.x,to.x,t),z=T.MathUtils.lerp(from.z,to.z,t),y=T.MathUtils.lerp(from.y,to.y,t);
    if(this.heightAt(x,z)>y-1.0||insideCoveArch(islands[3],x,y,z,1))return true;
   }
-  const direction=this.collisionDirection.subVectors(to,from),length=direction.length(),point=this.collisionPoint;
+  const direction=this.collisionDirection.subVectors(to,from),length=direction.length();
   const ray=this.collisionRay.set(from,direction.normalize());
-  for(const box of this.blockers){if(box.containsPoint(from))return true;if(length>0&&ray.intersectBox(box,point)&&point.distanceTo(from)<=length+1)return true;}return false;
+  return this.obstacles.intersects(ray,length>0?length+1:0);
  }
  landingClearAt(x:number,z:number){
-  if(this.heightAt(x,z)>=-3)return false;
-  if(this.time<this.landingGridTime||this.time-this.landingGridTime>1||this.landingBlockCount!==this.blockers.length){
-   this.landingGrid.clear();this.landingBlockCount=this.blockers.length;this.landingGridTime=this.time;
-   for(const box of this.blockers){
-    if(box.isEmpty()||box.min.y>3||box.max.y<0)continue;
-    for(let gx=Math.floor((box.min.x-3)/80);gx<=Math.floor((box.max.x+3)/80);gx++)for(let gz=Math.floor((box.min.z-3)/80);gz<=Math.floor((box.max.z+3)/80);gz++){
-     const key=gx+'/'+gz,list=this.landingGrid.get(key)??[];list.push(box);this.landingGrid.set(key,list);
-    }
-   }
-  }
-  return !(this.landingGrid.get(Math.floor(x/80)+'/'+Math.floor(z/80))??[]).some(box=>x>=box.min.x-3&&x<=box.max.x+3&&z>=box.min.z-3&&z<=box.max.z+3);
+  return this.heightAt(x,z)<-3&&!this.obstacles.waterOccupied(x,z);
  }
  landingWaterAt(position:T.Vector3,heading:number,speed:number){
   const overWater=this.heightAt(position.x,position.z)<-2,distance=Math.max(80,Math.min(240,speed*5)),dx=-Math.sin(heading),dz=-Math.cos(heading);
   let clearAhead=overWater;for(const t of[.3,.65,1])if(this.heightAt(position.x+dx*distance*t,position.z+dz*distance*t)>-2)clearAhead=false;
-  if(clearAhead){const ray=this.collisionRay;ray.origin.set(position.x,1.2,position.z);ray.direction.set(dx,0,dz);for(const box of this.blockers)if(ray.intersectBox(box,this.collisionPoint)&&this.collisionPoint.distanceTo(ray.origin)<=distance){clearAhead=false;break;}}
+  if(clearAhead){const ray=this.collisionRay;ray.origin.set(position.x,1.2,position.z);ray.direction.set(dx,0,dz);clearAhead=!this.obstacles.intersects(ray,distance);}
   return{overWater,clearAhead};
  }
  clearWake(){this.waterInteraction.reset();}

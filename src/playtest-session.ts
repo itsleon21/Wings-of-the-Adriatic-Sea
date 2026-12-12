@@ -4,7 +4,7 @@ try {
  const previous=document.referrer ? new URL(document.referrer) : undefined;
  const gamePages=['./','./index.html','./aircraft.html'].map(path=>new URL(path,location.href).href);
  const internal=previous && gamePages.includes(previous.origin+previous.pathname);
- if(!internal || navigation?.type==='reload'){
+ if(location.protocol!=='adriatic:'&&(!internal || navigation?.type==='reload')){
   for(const key of Object.keys(sessionStorage)){
    if(key.startsWith('adriatic.') || key.startsWith('adriatic-eagle.'))sessionStorage.removeItem(key);
   }

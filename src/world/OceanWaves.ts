@@ -46,6 +46,7 @@ export function sampleOceanWaves(x:number,z:number,time:number,wind:number){
  return{height,dx:dx+du*.0081-dv*.0043+shelterDx,dz:dz+du*.0063+dv*.0137+shelterDz,velocity};
 }
 const gl=(n:number)=>n.toFixed(12);
+const pine=islands.find(d=>d.id==='pine')!;
 const basins=islands.filter(d=>d.id==='harbor'||d.id==='town'||d.id==='cove').map(d=>{
  const town=d.id==='town',z=d.z+(d.id==='cove'?40:d.rz*bayProfile(d).offset);
  const center=town?townPoint(d,d.x,z):d.id==='harbor'?harborPoint(d,d.x,z):covePoint(d,d.x,z);
@@ -53,6 +54,7 @@ const basins=islands.filter(d=>d.id==='harbor'||d.id==='town'||d.id==='cove').ma
  return {...center,rx:d.rx*(town?.64:.48),rz:d.rz*(town?.26:.42),c:Math.cos(yaw),s:Math.sin(yaw)};
 });
 // The villa's east quay shelters the water between the seawall and the boarding pier.
+basins.push({x:pine.x-pine.rz*.03,z:pine.z+pine.rx*.50,rx:pine.rz*.40,rz:pine.rx*.53,c:1,s:0});
 basins.push({...hotelPoint(-48,232),rx:98,rz:67,c:1,s:0});
 /** Gaussian wind shelter: calm enclosed basins blend continuously into offshore swell. */
 export function seaShelter(x:number,z:number){

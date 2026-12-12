@@ -21,14 +21,14 @@ export function adriaticFXAA(){return{
  }
  vec3 c=gl_FragColor.rgb;float luma=dot(c,vec3(.2126,.7152,.0722));
  // Tiny pigment separation and warm highlights; white remains white and night stays legible.
- vec3 graded=mix(vec3(luma),c,1.01);
+ vec3 graded=mix(vec3(luma),c,1.13);
  graded+=(graded-.5)*.015*(1.-abs(luma*2.-1.));
  graded+=vec3(.010,.004,-.006)*smoothstep(.35,.85,luma)*(1.-smoothstep(.92,1.,luma));
  gl_FragColor.rgb=mix(c,clamp(graded,0.,1.),clamp(adriaticDay,0.,1.));
  vec2 grainPixel=floor(gl_FragCoord.xy)+floor(filmTime*12.)*vec2(19.,37.);
  float grain=fract(52.9829189*fract(dot(grainPixel,vec2(.06711056,.00583715))))-.5;
  float edgeFalloff=dot(radial*vec2(1.,.8),radial*vec2(1.,.8));
- gl_FragColor.rgb=clamp(gl_FragColor.rgb*(1.-edgeFalloff*.055)+grain*.011*smoothstep(.028,.19,luma)*(1.-smoothstep(.64,1.,luma)),0.,1.);
+ gl_FragColor.rgb=clamp(gl_FragColor.rgb*(1.-edgeFalloff*.055)+grain*.011*(1.-adriaticDay)*smoothstep(.028,.19,luma)*(1.-smoothstep(.64,1.,luma)),0.,1.);
  // Volumetric cloud integration handles obscuration; no flat screen-wide mist overlay.
  gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.78,.85,1.),stormFlash*.18);`),
 };}

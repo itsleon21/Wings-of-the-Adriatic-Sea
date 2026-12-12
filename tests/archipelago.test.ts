@@ -5,7 +5,7 @@ import {addCoralBiome} from '../src/world/ArchipelagoDetails.ts';
 
 test('all six islands fit the extended chart and the five rebuilt footprints follow the reference',()=>{
  assert.equal(islands.length,6);assert.equal(WorldBounds.size,12000);
- for(const [id,width,depth,height] of[['harbor',945,810,145],['town',1728*Math.sqrt(.8),1170*Math.sqrt(.8),126],['lighthouse',620*Math.sqrt(.6),700*Math.sqrt(.6),130],['pine',730*1.06,638*1.06,112],['coral',900,740,24]] as const){
+ for(const [id,width,depth,height] of[['harbor',945,810,145],['town',1728*Math.sqrt(.8),1170*Math.sqrt(.8),126],['lighthouse',620*Math.sqrt(.6),700*Math.sqrt(.6),130*2/3],['pine',730*1.06,638*1.06,112],['coral',900,740,24]] as const){
   const d=islands.find(d=>d.id===id)!;assert.equal(d.rx*2,width);assert.equal(d.rz*2,depth);assert.equal(d.height,height);
  }
 });
@@ -58,4 +58,32 @@ test('the lighthouse road joins the jetty deck and winds uphill to the summit st
  const coral=mooringSites.find(site=>site.id==='coral')!;
  assert.equal(coral.dz,-1);
  assert.ok(coral.shoreZ<islands.find(island=>island.id==='coral')!.z);
+});
+
+
+test('the keeper cottage and hillside lodge footings are embedded across each footprint',async()=>{
+ const {lighthouseCottageFoundation}=await import('../src/world/LighthouseArchitecture.ts');
+ const {lighthouseCottageOffset}=await import('../src/world/LighthouseTrail.ts');
+ const {terrainSurfaceHeight}=await import('../src/world/TerrainSurface.ts');
+ const {addOutpostIslands}=await import('../src/world/ArchipelagoDetails.ts');
+ const island=islands.find(d=>d.id==='lighthouse')!;
+ const former={...island,height:130};
+ for(const [dx,dz] of [[0,0],[100,20],[-125,65],[20,135],[-300,0]]){
+  const x=island.x+dx,z=island.z+dz,h=terrainHeight(former,x,z);
+  assert.ok(Math.abs(terrainHeight(island,x,z)-(h>0?h*2/3:h))<1e-8);
+ }
+ const group=new Group();addOutpostIslands(group,[]);
+ const lodgeFootings=group.children.filter(node=>node.name.endsWith('/ lodge footing'));
+ assert.equal(lodgeFootings.length,3);
+ const pads=lodgeFootings.map(node=>{
+  const dimensions=(node as Mesh<import('three').BoxGeometry>).geometry.parameters;
+  return {x:node.position.x,z:node.position.z,w:dimensions.width,d:dimensions.depth,
+   floor:node.position.y+dimensions.height/2,bottom:node.position.y-dimensions.height/2};
+ });
+ pads.push({x:island.x+lighthouseCottageOffset.x,z:island.z+lighthouseCottageOffset.z,w:23,d:19,
+  ...lighthouseCottageFoundation(island)});
+ for(const pad of pads)for(let i=-5;i<=5;i++)for(let j=-5;j<=5;j++){
+  const height=terrainSurfaceHeight(island,pad.x+pad.w*i/10,pad.z+pad.d*j/10);
+  assert.ok(pad.bottom<height&&height<pad.floor);
+ }
 });

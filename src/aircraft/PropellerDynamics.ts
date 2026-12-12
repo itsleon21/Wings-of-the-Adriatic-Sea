@@ -20,3 +20,9 @@ export function propellerBlur(angularSpeed:number,frameInterval:number,bladeCoun
  const blend=Math.min(1,Math.max(0,(sweep-.15)/.26));
  return blend*blend*(3-2*blend);
 }
+
+/** Keep blade motion below the sampling limit so fast RPM cannot look stopped or reversed. */
+export function propellerVisualAdvance(angularSpeed:number,dt:number,frameInterval:number,bladeCount:number){
+ const limit=.44*(2*Math.PI/Math.max(2,bladeCount))/Math.max(dt,frameInterval,1/120);
+ return dt*angularSpeed/Math.hypot(1,angularSpeed/limit);
+}

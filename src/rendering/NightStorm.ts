@@ -1,13 +1,12 @@
 import * as T from 'three';
 import {random} from '../world/WorldConfig.ts';
 export class StormState{
- flash=0;gust=0;strike=false;private time=0;private until=9;private age=10;private rng=random(9044);
+ flash=0;strike=false;private until=9;private age=10;private rng=random(9044);
  update(dt:number,night:number,rain:number){
-  this.strike=false;if(night<.35||rain<.3){this.flash=this.gust=0;return;}if(dt<=0)return;
-  this.time+=dt;this.until-=dt;this.age+=dt;
+  this.strike=false;if(night<.35||rain<.3){this.flash=0;return;}if(dt<=0)return;
+  this.until-=dt;this.age+=dt;
   if(this.until<=0){this.age=0;this.until=14+this.rng()*15;this.strike=true;}
   this.flash=(Math.exp(-this.age*24)+.45*Math.exp(-Math.abs(this.age-.23)*40))*night*rain;
-  this.gust=Math.max(0,Math.sin(this.time*.37))**4*night*rain;
  }
 }
 export class NightStorm{

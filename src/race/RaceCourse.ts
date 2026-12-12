@@ -1,9 +1,10 @@
 import {CubicBezierCurve3,MathUtils,Vector3} from 'three';
 import type {Checkpoint} from '../missions/MissionManager.ts';
+import {coastalCheckpoint} from '../missions/GeographicCheckpoints.ts';
 import {islands,hotelIsland} from '../world/WorldConfig.ts';
 
 const [base,town,,,pine,coral]=islands;
-export const raceCourseId='garden-hotel-to-home-harbor-4';
+export const raceCourseId='garden-hotel-to-home-harbor-5';
 export const raceStops=[hotelIsland,pine,town,coral,base] as const;
 export const raceLaunch=new Vector3(hotelIsland.x+320,0,hotelIsland.z+140);
 const departure=new Vector3(pine.x-raceLaunch.x,0,pine.z-raceLaunch.z).normalize();
@@ -38,14 +39,14 @@ const [townEntry,townApex,townExit]=corner(pineExit.position,townCorner,coralCor
 const [coralEntry,coralApex,coralExit]=corner(townCorner,coralCorner,coralExitHeading,535);
 const coralSwitch=arc(coralExit,495,radians(-48),1);
 const coralSprint=arc(coralSwitch,515,radians(39),1);
-const finish=new Vector3(base.x-180,280,base.z+330);
+const finish=new Vector3().copy(coastalCheckpoint('harbor',280,170));
 
 const gate=(islandId:string,name:string,point:CoursePoint,radius:number):RaceGate=>({islandId,name,...point,radius});
 const courseWaypoints:RaceGate[]=[
  gate('hotel','起点 · 花园酒店外海',{position:raceLaunch.clone().addScaledVector(departure,1100).setY(160),normal:departure},150),
- gate('pine','松林岛 · 入弯',pineEntry,150),
- gate('pine','松林岛 · 弯心',pineApex,142),
- gate('pine','松林岛 · 出弯',pineExit,150),
+ gate('pine','军港岛 · 入弯',pineEntry,150),
+ gate('pine','军港岛 · 弯心',pineApex,142),
+ gate('pine','军港岛 · 出弯',pineExit,150),
  gate('town','风车小镇 · 长弧入口',townEntry,155),
  gate('town','风车小镇 · 长弧弯心',townApex,148),
  gate('town','风车小镇 · 长弧出口',townExit,155),

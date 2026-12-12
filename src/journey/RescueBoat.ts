@@ -1,14 +1,17 @@
 import * as T from 'three';
 import {allLandforms,terrainHeight} from '../world/WorldConfig.ts';
 import {buildHarborBoat} from '../world/VesselModel.ts';
-/** Fixed open-water location near the lighthouse, clear of all island collision terrain. */
+/** Fixed open-water location 3–5 km north of the lighthouse, clear of all island collision terrain. */
 export function rescueBoatPosition(){
  const d=allLandforms.find(i=>i.id==='lighthouse')!;
- for(let r=1.4;r<=2.5;r+=.2)for(let i=0;i<16;i++){
-  const a=i*Math.PI/8,x=d.x+Math.cos(a)*(d.rx*r+90),z=d.z+Math.sin(a)*(d.rz*r+90);
-  if(allLandforms.every(land=>[-55,0,55].every(dx=>[-55,0,55].every(dz=>terrainHeight(land,x+dx,z+dz)<=0))))return new T.Vector3(x,0,z);
+ for(const distance of [4000,3750,3500,3250,3000,4250,4500,4750,5000]){
+  for(const dx of [0,90,-90,180,-180]){
+   const x=d.x+dx,z=d.z-distance;
+   const clear=allLandforms.every(land=>[-75,0,75].every(side=>[-160,0,160].every(along=>terrainHeight(land,x+side,z+along)<-3)));
+   if(clear)return new T.Vector3(x,0,z);
+  }
  }
- throw new Error('No safe rescue boat position near lighthouse');
+ throw new Error('No safe rescue boat position 3–5 km north of lighthouse');
 }
 export class RescueBoat{
  readonly root=new T.Group();readonly boat=buildHarborBoat(2);

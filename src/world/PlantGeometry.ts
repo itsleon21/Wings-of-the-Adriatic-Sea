@@ -40,12 +40,13 @@ export function stonePinePad(){
 
 /** Rooted at y=0; longitudinal sprays taper into one slightly leaning leader. */
 export function cypressCrown(segments=14){
- const profile=[[0,0],[.43,.035],[.76,.12],[.94,.25],[1,.38],[.90,.50],[.81,.63],[.67,.75],[.48,.85],[.32,.92],[.12,.98],[0,1]];
+ const profile=[[0,0],[.43,.035],[.76,.12],[.71,.15],[.97,.24],[.87,.28],[1,.38],[.86,.42],[.95,.49],[.77,.55],[.85,.62],[.67,.68],[.69,.74],[.48,.80],[.49,.85],[.29,.89],[.32,.92],[.12,.97],[0,1]];
  const g=new T.LatheGeometry(profile.map(([r,h])=>new T.Vector2(r,h)),segments),p=g.attributes.position;
  for(let i=0;i<p.count;i++){
   const x=p.getX(i),y=p.getY(i),z=p.getZ(i),a=Math.atan2(z,x);
-  const fold=1+.17*Math.sin(a*5+y*8)+.09*Math.cos(a*3-y*15);
-  p.setXYZ(i,x*fold+.14*y*y,y,z*fold-.05*y);
+  const fold=1+.16*Math.sin(a*5+y*8)+.11*Math.cos(a*3-y*15)+.06*Math.sin(a*7+y*22);
+  const tier=.023*Math.sin(a*3+y*13)*Math.sin(y*Math.PI);
+  p.setXYZ(i,x*fold+.16*y*y,y+tier,z*fold-.05*y);
  }
  g.computeVertexNormals();return g;
 }

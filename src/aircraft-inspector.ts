@@ -1,8 +1,6 @@
 import './playtest-session';
 import {Workshop,configuredParts} from './upgrades/Workshop';
 import {installedAppearance} from './upgrades/InstalledAppearance';
-import {FlightJournal} from './journey/FlightJournal';
-import {AircraftLivery} from './rendering/AircraftLivery';
 import {raceAircraftCatalog} from './race/RaceAircraft.ts';
 import {raceDifficulties,resolveRaceDifficulty} from './race/RacePilot.ts';
 import {PackedSunShadows} from './rendering/PackedSunShadows';
@@ -106,13 +104,13 @@ if(!WebGL.isWebGL2Available()){
   text('view-hint',orbit?'拖动旋转 · 滚轮缩放':'正交视图 · 切换透视可自由旋转');
  }
  for(const button of document.querySelectorAll<HTMLButtonElement>('[data-view]'))button.addEventListener('click',()=>chooseView(button.dataset.view!));
- const souvenir=new FlightJournal(),livery=new AircraftLivery();const model=new AircraftModel(selected.id);scene.add(model.root);shadows.setAircraft(model.root);
+ const model=new AircraftModel(selected.id);scene.add(model.root);shadows.setAircraft(model.root);
  async function chooseAircraft(id:AircraftId){
   const current=++request;selected=fleetCatalog.find(aircraft=>aircraft.id===id)??fleetCatalog[0];floor.position.y=-selected.tuning.hullOffset-.07;
   focus.set(0,racing||selected.id==='mc72'?-.15:.65,selected.id==='mc72'?-.58:0);
   saveAircraftSelection(id);const url=new URL(location.href);url.searchParams.set('aircraft',id);if(racing)url.searchParams.set('race','1');history.replaceState(null,'',url);updateSelection();chooseView(view);renderer.domElement.setAttribute('aria-label',`${selected.name}三维模型`);
   const loading=document.querySelector<HTMLElement>('#loading')!;loading.hidden=false;loading.textContent=`正在准备${selected.name}…`;depart.disabled=true;
-  const success=await model.load(renderer,id);if(current!==request)return;installedAppearance(model.root,configuredParts(new Workshop(),id, racing?'?race=1':''));shadows.prepare(model.root);livery.apply(model.root,souvenir.data.livery,id);
+  const success=await model.load(renderer,id);if(current!==request)return;installedAppearance(model.root,configuredParts(new Workshop(),id, racing?'?race=1':''));shadows.prepare(model.root);
   loading.hidden=success;if(!success)loading.textContent='精细模型未加载，当前使用程序外形。可重新选择重试。';depart.disabled=false;
   const viewport=document.querySelector<HTMLElement>('#model-viewport')!;viewport.dataset.model=model.assetStatus;viewport.dataset.aircraft=id;
  }

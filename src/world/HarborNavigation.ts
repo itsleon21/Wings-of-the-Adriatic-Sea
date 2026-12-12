@@ -25,6 +25,8 @@ const bayIslands=islands.filter(d=>d.id==='harbor'||d.id==='town');
 const bayWalls=bayIslands.flatMap(d=>breakwaterLayout(d).flatMap(arm=>arm.points.slice(1).map((end,i)=>({start:arm.points[i],end}))));
 const boatPiers=bayIslands.flatMap(d=>quayFingers(d).map(p=>({start:p,end:{x:p.x-p.nx*58,z:p.z-p.nz*58}})));
 const piers=[...bayWalls,...boatPiers,...mooringSites.map(s=>({start:{x:s.shoreX,z:s.shoreZ},end:s}))];
+const pineQuay=mooringSites.find(s=>s.id==='pine')!;
+piers.push({start:{x:pineQuay.x-44,z:pineQuay.z},end:{x:pineQuay.x+44,z:pineQuay.z}});
 const berthPoint=(cell:number)=>new T.Vector3(berthOrigin+cell%berthSize*berthStep,0,berthOrigin+Math.floor(cell/berthSize)*berthStep);
 export function safeShipWater(x:number,z:number,clearance=27){
  if(Math.abs(x)>5860||z< -5920||z>5860)return false;

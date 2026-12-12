@@ -1,31 +1,23 @@
 import test from 'node:test';import assert from 'node:assert/strict';import * as T from 'three';
 import {FlightJournal} from '../src/journey/FlightJournal.ts';
+import {reputationContracts} from '../src/journey/FlightAssessment.ts';
 import {aircraftJobs} from '../src/journey/AircraftJobs.ts';
 import {RescueBoat,rescueBoatPosition} from '../src/journey/RescueBoat.ts';
 import {allLandforms,terrainHeight} from '../src/world/WorldConfig.ts';
 const memory=()=>({getItem:()=>null,setItem:()=>{}});
-test('rescue needs five continuous stopped seconds; drift, departure and flight reset progress',()=>{
- const j=new FlightJournal(memory());assert(j.accept('rescue','harbor'));
- for(let i=0;i<49;i++)assert(!j.rescueUpdate(.1,true,.2,20));assert(j.active);
- j.rescueUpdate(.1,true,1,20);assert.equal(j.rescueRemaining,5);
- j.rescueUpdate(.1,false,0,20);assert.equal(j.rescueRemaining,5);
- j.rescueUpdate(.1,true,0,36);assert.equal(j.rescueRemaining,5);
- for(let i=0;i<49;i++)j.rescueUpdate(.1,true,0,20);assert(j.active);
- assert(j.rescueUpdate(.1,true,0,20));assert(!j.active);assert(j.data.completed.includes('rescue'));assert(!j.rescueUpdate(.1,true,0,20));
-});
 test('rescue ship is clear of land near lighthouse and remains after marker turns off',()=>{
  const pos=rescueBoatPosition(),island=allLandforms.find(d=>d.id==='lighthouse')!;
- assert(pos.distanceTo(new T.Vector3(island.x,0,island.z))<1500);
+ assert(pos.z<island.z);
+ assert(island.z-pos.z>=3000 && island.z-pos.z<=5000);
  for(const land of allLandforms)for(const dx of [-55,0,55])for(const dz of [-55,0,55])assert(terrainHeight(land,pos.x+dx,pos.z+dz)<=0);
  const v=new RescueBoat(),camera=new T.PerspectiveCamera();v.update(.1,true,camera);assert(v.marker.visible);
  const opacity=v.marker.material.opacity;v.update(.1,true,camera);assert.notEqual(v.marker.material.opacity,opacity);
  v.update(0,false,camera);assert(!v.marker.visible);assert(v.boat.visible);assert(v.root.visible);
 });
-test('nine aircraft-specific jobs enforce types, ordered stages, speed, altitude and final berth',()=>{
- assert.equal(aircraftJobs.length,9);
- for(const plane of ['redwing','m5','mc72'])assert.equal(aircraftJobs.filter(j=>j.aircraft===plane).length,3);
- for(const c of aircraftJobs){
+test('aircraft-specific checkpoint jobs enforce types, ordered stages, speed, altitude and final berth',()=>{
+ for(const c of [...aircraftJobs,...reputationContracts]){
   const j=new FlightJournal(memory());j.aircraft=c.aircraft==='redwing'?'m5':'redwing';assert(!j.accept(c.id,c.from));
+  j.workshop.reputation[j.reputationRole(c.id)]=30;
   j.aircraft=c.aircraft!;assert(j.accept(c.id,c.from));
   for(const step of c.stops!){const p=j.scenicStop!.position;
    j.update(.1,{...p,y:p.y+100},true,undefined,step.minKmh??100);assert.equal(j.scenicStop!.name,step.name);

@@ -1,3 +1,4 @@
+import {keelContact} from './KeelProfile.ts';
 import {airborneSpeed} from './AirborneEnergy.ts';
 import { Euler, Quaternion, Vector3 } from 'three';
 import {touchdownProblems} from './LandingEnvelope.ts';
@@ -40,8 +41,14 @@ export class FlightController {
   private deliveredPower=0;
   readonly surfaceInput={pitch:0,roll:0,yaw:0};
   constructor(airborne = false, tuning: Readonly<FlightTuning> = FlightConfig, realistic=false) { this.realistic=realistic;this.tuning=tuning;this.reset(airborne); }
-  private get restingHeight(){return this.tuning.restingOffset??this.tuning.hullOffset;}
+  private get restingHeight(){return this.tuning.restingOffset??(this.tuning.hullOffset-.17);}
  private sampleWater(){return hullWaterContact(this.waterField??flatWater,this.position.x,this.position.z,this.heading,this.simulationTime,this.tuning.floatHalfSpan);}
+  private hullSupport(water:ReturnType<typeof hullWaterContact>,twin:boolean){
+    const probe=(side:-1|0|1)=>keelContact(this.tuning.id,side,this.tuning.floatHalfSpan,this.position,this.orientation,side===0?water.center:side===1?water.right:water.left,this.heading);
+    if(!twin)return probe(0);
+    const left=probe(-1),right=probe(1);
+    return left.support>=right.support?left:right;
+  }
   get landingContact(){
     const water=this.sampleWater(),keels=keelHeights(water,this.levelBank,this.tuning.floatHalfSpan,hasTwinFloats(this.tuning.id));
     const sample=keels.first===-1?water.left:keels.first===1?water.right:water.center;
@@ -118,7 +125,8 @@ export class FlightController {
     const response = 1 - Math.exp(-C.attitudeResponse * dt), authority = Math.min(1, Math.max(0.15, speed / C.liftSpeed));
     const controls=this.surfaceInput;
     const liftAuthority=this.realistic&&!onWater?Math.min(1,Math.max(.15,(speed/C.liftSpeed)**2)):1;
-    this.pitch += (controls.pitch * (onWater ? 0.13 : C.maxPitch*liftAuthority) - this.pitch) * response;
+    const waterControl=0.045+0.085*this.planing;
+    this.pitch += (controls.pitch * (onWater ? waterControl : C.maxPitch*liftAuthority) - this.pitch) * response;
     this.rolling=!onWater&&C.aerobatics&&Boolean(input.aerobatic)&&Math.abs(input.roll)>.05&&speed>=C.liftSpeed*.9;
     if(this.rolling) this.bank-=controls.roll*C.rollRate*authority*dt;
     else {
@@ -143,9 +151,13 @@ export class FlightController {
     const groundSpeed=this.groundSpeed,twin=hasTwinFloats(C.id);
     const step=Math.max(0,Math.min(1,(groundSpeed/C.takeoffSpeed-.28)/.67));
     this.planing=onWater&&this.waterField?step*step*(3-2*step):0;
-    const waterBlend=1-Math.exp(-dt*3.5),waveResponse=1-.62*this.planing;
-    this.waterPitch+=((onWater?water.pitch*waveResponse+.04*this.planing:0)-this.waterPitch)*waterBlend;
-    this.waterBank+=((onWater?water.bank*waveResponse:0)-this.waterBank)*waterBlend;
+    const waterBlend=1-Math.exp(-dt*3.5),waveResponse=1-.76*this.planing;
+    const lateralSpeed=this.velocity.x*Math.cos(this.heading)-this.velocity.z*Math.sin(this.heading);
+    const turnHeel=Math.max(-.075,Math.min(.075,lateralSpeed*(twin?.017:.024)));
+    const humpTrim=(twin?.10:.125)*4*this.planing*(1-this.planing);
+    const trim=humpTrim+.055*this.planing;
+    this.waterPitch+=((onWater?Math.max(-.13,Math.min(.13,water.pitch))*waveResponse+trim:0)-this.waterPitch)*waterBlend;
+    this.waterBank+=((onWater?Math.max(-.12,Math.min(.12,water.bank))*waveResponse-turnHeel:0)-this.waterBank)*waterBlend;
     this.setOrientation(); this.forward.set(0, 0, -1).applyQuaternion(this.orientation); this.up.set(0, 1, 0).applyQuaternion(this.orientation);
     if (onWater) {
       const draftDrag=this.waterField?1+.26*Math.sin(this.planing*Math.PI)-.27*this.planing:1;
@@ -160,9 +172,11 @@ export class FlightController {
         const keel=this.position.y-C.hullOffset;
         this.floatLoadLeft=Math.max(0,Math.min(1,(keels.left-keel+.16)/.27));
         this.floatLoadRight=Math.max(0,Math.min(1,(keels.right-keel+.16)/.27));
-        const floatHeight=(water.left.height+water.right.height)*.5;
-        const rise=C.restingOffset===undefined?.16:(C.hullOffset-this.restingHeight)*.68;
-        const target=(twin?floatHeight:water.height)+this.restingHeight+rise*this.planing,error=target-this.position.y;
+        const support=this.hullSupport(water,twin).support;
+        const draft=Math.max(.09,C.hullOffset-this.restingHeight);
+        const target=support-draft*(1-.64*this.planing),error=target-this.position.y;
+        // Buoyancy may lag a rising crest, but cannot suspend the keel above a receding one.
+        this.position.y=Math.min(this.position.y,support-.025);
         const verticalAcceleration=(C.id==='m5'?15:22)*error-(C.id==='m5'?7:8)*(this.velocity.y-water.velocity);
         this.velocity.y=Math.max(-4,Math.min(4,this.velocity.y+verticalAcceleration*dt));
         this.waterImpact=Math.max(this.waterImpact,Math.min(1,Math.abs(verticalAcceleration)*nextSpeed/320));
@@ -177,7 +191,8 @@ export class FlightController {
       else if (this.state !== 'LANDING') this.state = nextSpeed > 1.5 ? 'TAKEOFF_RUN' : 'ON_WATER';
       const intoAir=(this.velocity.x-this.windX)*-Math.sin(this.heading)+(this.velocity.z-this.windZ)*-Math.cos(this.heading);
       if (intoAir >= C.takeoffSpeed && nextSpeed>=C.takeoffSpeed*.68 && input.pitch > 0.1 && this.throttle > 0.5) {
-        this.state = 'AIRBORNE'; this.velocity.y = 2.2+water.velocity; this.position.y = Math.max(this.position.y,water.height+C.hullOffset)+.15; this.pitch = 0.18; this.setOrientation();
+        if(!this.waterField)this.position.y=C.hullOffset+.035;
+        this.state = 'AIRBORNE'; this.velocity.y = 2.2+water.velocity; this.pitch = Math.max(.10,this.pitch+this.waterPitch); this.waterPitch=0; this.setOrientation();
         this.lastTouchdown=undefined;
       }
       return;
@@ -202,19 +217,24 @@ export class FlightController {
     this.position.addScaledVector(this.velocity,dt);
     if(this.position.y-C.hullOffset>Math.max(water.center.height,water.left.height,water.right.height)+C.floatHalfSpan+.12)return;
     const surface=this.sampleWater(),keels=keelHeights(surface,this.bank,C.floatHalfSpan,twin);
-    const contactHeight=Math.max(keels.left,keels.right,keels.center);
-    if(this.position.y-C.hullOffset<=contactHeight){
-      const side=keels.first,sample=side===-1?surface.left:side===1?surface.right:surface.center;
+    const hit=this.waterField?this.hullSupport(surface,twin):undefined;
+    const contactHeight=hit?hit.support-C.hullOffset:Math.max(keels.left,keels.right,keels.center);
+    // A flying boat can touch on a wing float before its central keel.
+    const outrigger=!twin?Math.max(keels.left,keels.right):-Infinity;
+    const firstHeight=Math.max(outrigger,contactHeight);
+    if(this.position.y-C.hullOffset<=firstHeight){
+      const side=hit&&contactHeight>=outrigger?hit.side:keels.first,sample=side===-1?surface.left:side===1?surface.right:surface.center;
       const verticalSpeed=this.velocity.y-(sample.velocity??0);
-      this.position.y=C.hullOffset+contactHeight;
+      if(verticalSpeed>0&&this.velocity.y>0)return;
+      this.position.y=C.hullOffset+firstHeight;
       if(touchdownProblems(C,Math.max(nextSpeed,this.groundSpeed),verticalSpeed,this.bank,this.pitch).length>0){
         this.hardLanding=true;
         this.crash('着水过猛，请降低下降率并保持机翼水平');
       }else{
         const impact=Math.min(1,Math.max(0,-verticalSpeed)/C.safeLandingSink+.2);
         this.lastTouchdown={side,sink:Math.max(0,-verticalSpeed),impact,
-          x:this.position.x+Math.cos(this.heading)*C.floatHalfSpan*side,
-          z:this.position.z-Math.sin(this.heading)*C.floatHalfSpan*side};
+          x:hit&&side===hit.side?hit.x:this.position.x+Math.cos(this.heading)*C.floatHalfSpan*side,
+          z:hit&&side===hit.side?hit.z:this.position.z-Math.sin(this.heading)*C.floatHalfSpan*side};
         this.waterImpact=impact;this.state='LANDING';this.velocity.y=sample.velocity??0;
         this.floatLoadLeft=side===-1?1:0;this.floatLoadRight=side===1?1:0;
       }

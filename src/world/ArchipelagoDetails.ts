@@ -5,14 +5,19 @@ import * as T from 'three';
 import {terrainHeight,random,islands,coralIslets,coralReefLinks} from './WorldConfig.ts';
 import {mooringSites,inCoralJettyClearance,inCoralReefApproach} from './Moorings.ts';
 import type {IslandDefinition} from './WorldConfig.ts';
-import {appendSurfacePolygon} from './TerrainSurface.ts';
+import {appendSurfacePolygon,levelFoundation} from './TerrainSurface.ts';
 
 function lodge(root:T.Group,blockers:T.Box3[],d:IslandDefinition,lx:number,lz:number){
- const x=d.x+lx,z=d.z+lz,y=terrainHeight(d,x,z);if(y<5)return;
+ const x=d.x+lx,z=d.z+lz;
+ if(terrainHeight(d,x,z)<5)return;
+ const {floor:y,bottom}=levelFoundation(d,x,z,13,11);
+ const footing=new T.Mesh(new T.BoxGeometry(13,y-bottom,11),new T.MeshStandardMaterial({color:0xb5a68c,roughness:.98}));
+ footing.name='Lighthouse island / lodge footing';
+ footing.position.set(x,(y+bottom)/2,z);footing.castShadow=footing.receiveShadow=true;root.add(footing);
  const house=new T.Mesh(new T.BoxGeometry(12,9,10),new T.MeshStandardMaterial({color:0xe9d9b7,roughness:.95}));house.position.set(x,y+4.5,z);house.castShadow=house.receiveShadow=true;root.add(house);
  const roof=new T.Mesh(new T.ConeGeometry(10,6,4),new T.MeshStandardMaterial({color:0xb65b39,roughness:.94}));roof.position.set(x,y+11,z);roof.rotation.y=Math.PI/4;roof.castShadow=true;root.add(roof);
  for(const dx of[-3,3]){const window=new T.Mesh(new T.BoxGeometry(2,3,.15),new T.MeshStandardMaterial({color:0x425d59,roughness:.7,emissive:roomLight(x*11+z*7+dx),emissiveIntensity:0}));window.userData.nightWindow=true;window.position.set(x+dx,y+5,z+5.1);root.add(window);}
- blockers.push(new T.Box3(new T.Vector3(x-7,y,z-6),new T.Vector3(x+7,y+14,z+6)));
+ blockers.push(new T.Box3(new T.Vector3(x-7,bottom,z-6),new T.Vector3(x+7,y+14,z+6)));
 }
 
 /** Coconut palms use curved trunks and actual drooping leaf ribbons, all in a few GPU batches. */
@@ -52,8 +57,7 @@ export function addCoralBiome(root:T.Group,d:IslandDefinition){
 }
 
 export function addOutpostIslands(root:T.Group,blockers:T.Box3[]){
- const pine=islands.find(d=>d.id==='pine')!,beacon=islands.find(d=>d.id==='lighthouse')!;
- for(const [x,z] of[[-.43,.26],[.32,.47]])lodge(root,blockers,pine,x*pine.rx,z*pine.rz);
+ const beacon=islands.find(d=>d.id==='lighthouse')!;
  for(const [x,z] of[[-90,130],[85,140],[-110,-115]])lodge(root,blockers,beacon,x,z);
  // The keeper trail connects to the one shared flying-boat jetty, with no duplicate pier.
  const berth=mooringSites.find(s=>s.id==='lighthouse')!;

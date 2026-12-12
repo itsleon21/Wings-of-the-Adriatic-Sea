@@ -130,7 +130,7 @@ function harborDetails(d:IslandDefinition,b:DetailBuilder) {
   const next=waterfrontPoint(d,a+.042,3),length=Math.hypot(next.x-p.x,next.z-p.z)+.4,angle=Math.atan2(next.x-p.x,next.z-p.z);
   if(Math.abs(a+.021-slipAngle)<.071)continue;
   const wallTop=Math.min(12,Math.max(4.4,p.y+.55)),x=(p.x+next.x)/2,z=(p.z+next.z)/2;
-  b.block(x,wallTop/2-1,z,5.5,wallTop+2,length,angle,0xbcb198,true);
+  b.block(x,wallTop/2-1,z,5.5,wallTop+2,length,angle,0xbcb198,true,true);
   b.block(x,wallTop+.05,z,6.2,.42,length+.4,angle,0xd0c4aa);
   if(i%6===0)b.post(p.x-p.nx*3,wallTop+.8,p.z-p.nz*3,.45,1.5);
  }
@@ -175,12 +175,12 @@ function harborDetails(d:IslandDefinition,b:DetailBuilder) {
    for(let j=0;j<segments;j++){
     const t=(j+.5)/segments,x=T.MathUtils.lerp(a.x,end.x,t),z=T.MathUtils.lerp(a.y,end.y,t);if(inTakeoffChannel(d,x,z,18))continue;
     const top=arm.deckY;
-    b.block(x,(top-4)/2,z,10,top+4,length/segments+.2,angle,j%3===0?0xb6ad96:0xaaa28d,true,d.id==='town');
+    b.block(x,(top-4)/2,z,10,top+4,length/segments+.2,angle,j%3===0?0xb6ad96:0xaaa28d,true,true);
     b.block(x,top-.275,z,10.4,.55,length/segments+.1,angle,0xd0c5ac);
     if(j%2===0)for(const side of[-1,1])b.block(x+Math.cos(angle)*side*4.5,top+.6,z-Math.sin(angle)*side*4.5,.55,1.2,length/segments+.4,angle,0xc3b89e);
    }
   }
-  b.block(arm.tip.x,(arm.deckY-4)/2,arm.tip.z,11,arm.deckY+4,11,0,0xb6ad96,true,d.id==='town');
+  b.block(arm.tip.x,(arm.deckY-4)/2,arm.tip.z,11,arm.deckY+4,11,0,0xb6ad96,true,true);
   b.block(arm.tip.x,arm.deckY-.275,arm.tip.z,11.4,.55,11.4,0,0xd0c5ac);
 
  }

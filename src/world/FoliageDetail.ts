@@ -29,16 +29,20 @@ function leafTexture(){
 
 export function leafClusterGeometry(){
  const rng=random(7301),p:number[]=[],n:number[]=[],uv:number[]=[],colors:number[]=[],index:number[]=[];
- const q=new T.Quaternion(),point=new T.Vector3(),normal=new T.Vector3(),up=new T.Vector3(0,0,1);
- for(let i=0;i<42;i++){
-  const az=rng()*Math.PI*2,cy=rng()*1.8-.9,r=Math.sqrt(Math.max(0,1-cy*cy))*(.5+rng()*.45),center=new T.Vector3(Math.cos(az)*r,cy,Math.sin(az)*r);
-  normal.set((rng()-.5)*2,.25+rng(),(rng()-.5)*2).normalize();q.setFromUnitVectors(up,normal);
-  const width=.30+rng()*.25,height=.42+rng()*.32;
-  for(const [x,y,u,v] of[[-1,-1,0,0],[1,-1,1,0],[1,1,1,1],[-1,1,0,1]]){
-   point.set(x*width,y*height,0).applyQuaternion(q).add(center);p.push(point.x,point.y,point.z);n.push(normal.x,normal.y,normal.z);uv.push(u,v);
-   const shade=.68+.32*T.MathUtils.clamp((point.y+1)*.5,0,1);colors.push(shade,shade,shade);
+ const q=new T.Quaternion(),point=new T.Vector3(),normal=new T.Vector3(),leafNormal=new T.Vector3(),up=new T.Vector3(0,0,1);
+ for(let i=0;i<28;i++){
+  // A staggered distribution leaves small windows of sky between branch tips.
+  const az=i*2.39996+rng()*.64,cy=(i+.5)/28*1.8-.9,r=Math.sqrt(1-cy*cy)*(.73+rng()*.20);
+  const center=new T.Vector3(Math.cos(az)*r,cy,Math.sin(az)*r);
+  normal.set(center.x,.27+cy*.49+rng()*.4,center.z).normalize();q.setFromUnitVectors(up,normal);
+  const width=.36+rng()*.18,height=.39+rng()*.27,fold=.09+rng()*.08;
+  for(const y of [-1,1])for(const x of [-1,0,1]){
+   point.set(x*width,y*height,fold*(1-x*x)+.06*y).applyQuaternion(q).add(center);
+   leafNormal.set(x*fold/width,-.06/height,1).normalize().applyQuaternion(q);
+   p.push(point.x,point.y,point.z);n.push(leafNormal.x,leafNormal.y,leafNormal.z);uv.push((x+1)*.5,(y+1)*.5);
+   const shade=.56+.44*T.MathUtils.clamp((point.y+1)*.5,0,1);colors.push(shade,shade,shade*.98);
   }
-  const k=i*4;index.push(k,k+1,k+2,k,k+2,k+3);
+  const k=i*6;index.push(k,k+1,k+4,k,k+4,k+3,k+1,k+2,k+5,k+1,k+5,k+4);
  }
  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setAttribute('normal',new T.Float32BufferAttribute(n,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setAttribute('color',new T.Float32BufferAttribute(colors,3));g.setIndex(index);return g;
 }
@@ -51,19 +55,26 @@ function canopyLOD(material:T.MeshStandardMaterial,near:boolean){
    vec3 canopyCenter=(modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.)).xyz;
    float canopyDistance=distance(cameraPosition,canopyCenter);
    float canopySwitch=220.+35.*sin(dot(canopyCenter.xz,vec2(.13,.17)));
-   vCanopyRange=${near?'(1.-smoothstep(canopySwitch-25.,canopySwitch+25.,canopyDistance))':'smoothstep(canopySwitch-25.,canopySwitch+25.,canopyDistance)'};
-   if(vCanopyRange<.001)gl_Position=vec4(2.,2.,2.,1.);`);
+   vCanopyRange=1.-smoothstep(canopySwitch-25.,canopySwitch+25.,canopyDistance);
+   ${near?'if(vCanopyRange<.001)gl_Position=vec4(2.,2.,2.,1.);':`// A compact shaded interior supports the cutout twigs at close range.
+    transformed*=mix(1.,.64,vCanopyRange);
+    vec4 crownMV=modelViewMatrix*instanceMatrix*vec4(transformed,1.);
+    mvPosition=crownMV;gl_Position=projectionMatrix*crownMV;`}`);
   if(near)shader.vertexShader='attribute float twigProfile;\n'+shader.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\nvMapUv.x=(vMapUv.x+twigProfile)/3.;');
   shader.fragmentShader='varying float vCanopyRange;\n'+shader.fragmentShader;
-  shader.fragmentShader=shader.fragmentShader.replace('#include <alphatest_fragment>',`#include <alphatest_fragment>
+  if(near)shader.fragmentShader=shader.fragmentShader.replace('#include <alphatest_fragment>',`#include <alphatest_fragment>
    // Ordered coverage gives a short stable crossfade without translucent sorting.
    float canopyCoverage=fract(dot(floor(gl_FragCoord.xy),vec2(.754877666,.569840296)));
    if(vCanopyRange<canopyCoverage)discard;`);
   if(near)shader.fragmentShader=shader.fragmentShader.replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
    // Thin leaf transmission adds a restrained warm fill, keeping branch interiors dark.
-   reflectedLight.indirectDiffuse+=diffuseColor.rgb*.026;`);
+   #if NUM_DIR_LIGHTS > 0
+    float litEdge=pow(max(0.,dot(normalize(vViewPosition),-directionalLights[0].direction)),3.);
+    reflectedLight.indirectDiffuse+=diffuseColor.rgb*directionalLights[0].color*vec3(.078,.064,.031)*litEdge;
+   #endif`);
+  else shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\ndiffuseColor.rgb*=mix(vec3(1.),vec3(.56,.63,.61),vCanopyRange);');
  };
- material.customProgramCacheKey=()=>`coastal-canopy-lod-${near?'leaves':'crown'}-v1`;
+ material.customProgramCacheKey=()=>`coastal-canopy-lod-${near?'leaves':'crown'}-v2`;
 }
 
 export function addCanopyDetails(root:T.Group,crowns:T.InstancedMesh[]){

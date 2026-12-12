@@ -1,6 +1,6 @@
 import {mc72Preview} from './MC72Preview.ts';
-import {PropellerDynamics,propellerBlur} from './PropellerDynamics.ts';
-import {createPropellerDisc} from './PropellerDisc.ts';
+import {PropellerDynamics,propellerBlur,propellerVisualAdvance} from './PropellerDynamics.ts';
+import {createPropellerDisc,type PropellerLight} from './PropellerDisc.ts';
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { getAircraft } from './AircraftCatalog.ts';
@@ -37,7 +37,7 @@ function disposeTree(root:T.Object3D) {
 export class AircraftModel {
   readonly root=new T.Group();readonly rotor=new PropellerDynamics();
   private propeller=new T.Group();private propellers:T.Object3D[]=[];private ailerons:T.Object3D[]=[];private elevator?:T.Object3D;private rudder?:T.Object3D;
-  private rotors:{disc:T.Mesh<T.RingGeometry,T.ShaderMaterial>;blades:T.Mesh[];materials:T.MeshStandardMaterial[]}[]=[];
+  private rotors:{disc:T.Mesh<T.RingGeometry,T.ShaderMaterial>;blades:T.Mesh[]}[]=[];
   private frameInterval=1/60;
   private request=0;
   private riggingSockets?:T.Object3D;
@@ -100,25 +100,10 @@ export class AircraftModel {
         const blades=pivot.children.filter((part):part is T.Mesh=>
           part instanceof T.Mesh&&/propeller blade|wooden blade|wooden propeller/.test(part.name.replaceAll('_',' ').toLowerCase()));
         if(!blades.length)continue;
-        const replacements=new Map<T.MeshStandardMaterial,T.MeshStandardMaterial>();
-        for(const blade of blades){
-          const clone=(source:T.Material)=>{
-            if(!(source instanceof T.MeshStandardMaterial))return source;
-            let material=replacements.get(source);
-            if(!material){
-              material=source.clone();
-              material.onBeforeCompile=source.onBeforeCompile;
-              material.customProgramCacheKey=source.customProgramCacheKey;
-              material.alphaHash=true;
-              replacements.set(source,material);
-            }
-            return material;
-          };
-          blade.material=Array.isArray(blade.material)?blade.material.map(clone):clone(blade.material);
-        }
-        const disc=createPropellerDisc(plane.propellerRadius,id==='m5'?0x77614b:0x8c9090);
+        pivot.userData.visualBladeCount=blades.length;
+        const disc=createPropellerDisc(plane.propellerRadius,id==='m5'?0x77614b:0x727d83,blades.length);
         pivot.add(disc);
-        this.rotors.push({disc,blades,materials:[...replacements.values()]});
+        this.rotors.push({disc,blades});
       }
       const retainedMaterials=new Set<T.Material>();
       gltf.scene.traverse(object=>{
@@ -153,6 +138,9 @@ export class AircraftModel {
     });
   }
 
+  setPropellerLight(light:PropellerLight){
+    for(const {disc} of this.rotors)disc.material.uniforms.propLight.value=light;
+  }
   setNightness(n:number,visibleLight=1,rain=0){
     // A dim sky still lights the airframe. Distinct highlights need an exposed source.
     const specular=aircraftReflectionStrength(n,visibleLight,rain);
@@ -177,18 +165,16 @@ export class AircraftModel {
     const previousSpeed=this.rotor.angularSpeed;
     const rotationSpeed=this.rotor.update(dt,throttle,airspeed,airborne,stopped,this.aircraftId);
     if(dt>0)this.frameInterval+=(dt-this.frameInterval)*(1-Math.exp(-dt*12));
-    const angle=dt*(previousSpeed+rotationSpeed)*.5;
     for(const pivot of this.propellers){
       const direction=pivot.userData.rotation_direction??getAircraft(this.aircraftId).propellerDirection;
+      const angle=propellerVisualAdvance((previousSpeed+rotationSpeed)*.5,dt,this.frameInterval,pivot.userData.visualBladeCount??2);
       if(angle)pivot.rotation.z=(pivot.rotation.z+angle*direction)%(Math.PI*2);
     }
-    for(const {disc,blades,materials} of this.rotors){
+    for(const {disc,blades} of this.rotors){
       const blur=propellerBlur(rotationSpeed,this.frameInterval,blades.length);
-      disc.material.uniforms.amount.value=blur*.32;
+      disc.material.uniforms.amount.value=blur*.55;
       disc.visible=blur>.001;
-      for(const material of materials)material.opacity=1-blur;
       for(const blade of blades){
-        blade.visible=blur<.995;
         blade.castShadow=blur<.5;
       }
     }

@@ -32,7 +32,7 @@ export class RaceUI{
    <dialog id="race-invitation" aria-labelledby="race-offer-title">
     <div class="eyebrow">GARDEN HOTEL / SCHNEIDER MEMORIAL</div>
     <h2 id="race-offer-title">来一场海上竞速？</h2>
-    <p>从花园酒店外海同时起飞，经松林岛、风车小镇和珊瑚群岛，在港口基地冲线。</p>
+    <p>从花园酒店外海同时起飞，经军港岛、风车小镇和珊瑚群岛，在港口基地冲线。</p>
     <p>参考航线 ${raceDistance} km · 5 道主航门 · 首门中心高 160 米</p>
     <div class="race-offer-actions">
      <a class="primary" href="./aircraft.html?race=1&aircraft=mc72&returnAircraft=${returnAircraft}">选择竞速机与难度 ↗</a>

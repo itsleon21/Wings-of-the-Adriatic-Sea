@@ -1,5 +1,8 @@
 const {app, BrowserWindow, net, protocol} = require('electron');
+const {createReadStream} = require('node:fs');
+const {stat} = require('node:fs/promises');
 const {resolve, sep} = require('node:path');
+const {Readable} = require('node:stream');
 const {pathToFileURL} = require('node:url');
 
 const origin = 'adriatic://game';
@@ -11,7 +14,7 @@ app.commandLine.appendSwitch('force-high-performance-gpu');
 
 protocol.registerSchemesAsPrivileged([{
   scheme: 'adriatic',
-  privileges: {standard: true, secure: true, supportFetchAPI: true, corsEnabled: true},
+  privileges: {standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true},
 }]);
 
 function isGamePage(url) {
@@ -21,6 +24,36 @@ function isGamePage(url) {
   } catch {
     return false;
   }
+}
+
+async function localMusic(file, request) {
+  const info = await stat(file).catch(() => null);
+  if (!info?.isFile()) return new Response(null, {status: 404});
+
+  const headers = new Headers({'content-type': 'audio/mpeg', 'accept-ranges': 'bytes'});
+  let start = 0;
+  let end = info.size - 1;
+  let status = 200;
+  const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('range') ?? '');
+  if (range && (range[1] || range[2])) {
+    if (range[1]) {
+      start = Number(range[1]);
+      if (range[2]) end = Math.min(end, Number(range[2]));
+    } else {
+      start = Math.max(0, info.size - Number(range[2]));
+    }
+    if (start > end) {
+      headers.set('content-range', `bytes */${info.size}`);
+      return new Response(null, {status: 416, headers});
+    }
+    status = 206;
+    headers.set('content-range', `bytes ${start}-${end}/${info.size}`);
+  }
+  headers.set('content-length', String(end - start + 1));
+  const body = request.method === 'HEAD' || info.size === 0
+    ? null
+    : Readable.toWeb(createReadStream(file, {start, end}));
+  return new Response(body, {status, headers});
 }
 
 function openGame() {
@@ -90,6 +123,7 @@ app.whenReady().then(() => {
     const pathname = decodeURIComponent(new URL(request.url).pathname);
     const file = resolve(root, '.' + (pathname === '/' ? '/index.html' : pathname));
     if (!file.startsWith(root + sep)) return new Response(null, {status: 404});
+    if (file.endsWith('.mp3')) return localMusic(file, request);
     return net.fetch(pathToFileURL(file).href);
   });
   openGame();

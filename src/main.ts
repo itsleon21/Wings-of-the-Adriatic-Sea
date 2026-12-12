@@ -18,7 +18,7 @@ try{
  const resetUrl=new URL(location.href),resetToken=resetUrl.searchParams.get('resetTasks');
  try{
   const releaseKey='adriatic.tasks.reset.crossing-seas';
-  if(sessionStorage.getItem(releaseKey)!=='1'||(resetToken&&sessionStorage.getItem('adriatic.tasks.lastReset')!==resetToken)){
+  if(location.protocol!=='adriatic:'&&(sessionStorage.getItem(releaseKey)!=='1'||(resetToken&&sessionStorage.getItem('adriatic.tasks.lastReset')!==resetToken))){
    const previous=sessionStorage.getItem('adriatic.journal.v1');
    if(previous)sessionStorage.setItem('adriatic.tasks.previous',previous);
    sessionStorage.removeItem('adriatic.journal.v1');
@@ -26,7 +26,7 @@ try{
    sessionStorage.setItem(releaseKey,'1');
    if(resetToken)sessionStorage.setItem('adriatic.tasks.lastReset',resetToken);
   }
-  resetJournalRecordsForRelease(sessionStorage);
+  if(location.protocol!=='adriatic:')resetJournalRecordsForRelease(sessionStorage);
  }catch{/* Storage may be disabled; the game can still start with a fresh journal. */}
  if(resetToken){resetUrl.searchParams.delete('resetTasks');history.replaceState(null,'',resetUrl);}
  const game=new Game(app);const stopLanguage=installLanguage(app);window.addEventListener('pagehide',()=>{stopLanguage();game.dispose();},{once:true});}

@@ -1,3 +1,4 @@
+import {coastLightGLSL} from './CoastLight.ts';
 import * as T from 'three';
 import {Pass,FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import type {CloudVolumes} from './CloudVolumes.ts';
@@ -11,43 +12,66 @@ export class CloudPass extends Pass{
   uniforms:{sceneDepth:{value:null},logFar:{value:1},eye:{value:new T.Vector3()},
    cameraWorld:{value:new T.Matrix4()},inverseProjection:{value:new T.Matrix4()},
    cloudShadowMap:{value:null},cloudDrift:{value:new T.Vector2()},sun:{value:new T.Vector3()},
-   strength:{value:0},lightColor:{value:new T.Color()}},
+   strength:{value:0},marineDensity:{value:0},airTime:{value:0},lightColor:{value:new T.Color()}},
   vertexShader:'varying vec2 uvRay;void main(){uvRay=uv;gl_Position=vec4(position.xy,0.,1.);}',
   fragmentShader:`varying vec2 uvRay;
    uniform sampler2D sceneDepth,cloudShadowMap;
    uniform mat4 cameraWorld,inverseProjection;
    uniform vec3 eye,sun,lightColor;
    uniform vec2 cloudDrift;
-   uniform float strength,logFar;
+   uniform float strength,logFar,marineDensity,airTime;
+   ${coastLightGLSL}
    void main(){
     vec4 view=inverseProjection*vec4(uvRay*2.-1.,1.,1.);
     vec3 ray=normalize(mat3(cameraWorld)*view.xyz);
     float depth=exp2(texture2D(sceneDepth,uvRay).r*logFar)-1.;
     float reach=min(3900.,depth/max(.1,-normalize(view.xyz).z));
-    float stepLength=reach/12.,light=0.;
+    vec3 scatter=vec3(0.);
+    float transmission=1.;
+    float forward=.17+.83*pow(max(0.,dot(ray,sun)),4.);
+    // Quadratic intervals resolve thin banks near the aircraft. Stop at the
+    // opaque scene depth, including the visible water surface.
     for(int i=0;i<12;i++){
-     vec3 p=eye+ray*((float(i)+.5)*stepLength);
+     float a=float(i)/12.,b=float(i+1)/12.;
+     float stepLength=reach*(b*b-a*a);
+     vec3 p=eye+ray*(reach*.5*(a*a+b*b));
+     if(p.y<-.5||p.y>1150.)continue;
      vec2 ground=p.xz-p.y*sun.xz/max(.08,sun.y);
-     vec2 uv=(ground-cloudDrift)/22000.+.5;
-     float shade=texture2D(cloudShadowMap,uv).r;
-     // Transitional shadow densities trace the illuminated edges of openings.
+     float shade=texture2D(cloudShadowMap,(ground-cloudDrift)/22000.+.5).r;
      float gap=smoothstep(.012,.19,shade)*(1.-smoothstep(.21,.58,shade));
      float air=exp(-max(0.,p.y)/370.)*smoothstep(-6.,14.,p.y);
-     light+=gap*air*stepLength/1600.;
+     scatter+=transmission*lightColor*(strength*gap*air*stepLength/1600.*forward);
+     if(marineDensity>.001&&p.y<89.){
+      vec4 field=coastAirAt(p.xz);
+      vec2 wind=p.xz-vec2(.42,.21)*airTime;
+      float eddy=.5+.25*sin(dot(wind,vec2(.006,.011))+.9*sin(wind.x*.002))
+                    +.25*sin(dot(wind,vec2(-.012,.004))+.7*cos(wind.y*.003));
+      float height=5.+23.*eddy;
+      float density=field.a*marineDensity*(.16+.84*eddy)*(1.-smoothstep(3.,height+19.,p.y));
+      float segment=1.-exp(-density*stepLength*.00074);
+      float lit=(1.-headlandShadow(field,p.y))*(1.-shade*.8);
+      vec3 litAir=mix(vec3(.25,.31,.36),lightColor*(.69+forward*.39),.25+forward*.75);
+      vec3 airColor=mix(vec3(.15,.21,.27),litAir,lit);
+      scatter+=transmission*segment*airColor;
+      transmission*=1.-segment;
+     }
     }
-    float forward=.18+.82*pow(max(0.,dot(ray,sun)),3.);
-    gl_FragColor=vec4(lightColor*(strength*light*forward),0.);
+    gl_FragColor=vec4(scatter,1.-transmission);
    }`
  });
  private shaftQuad=new FullScreenQuad(this.shafts);
+ bindCoastLight(uniforms:Record<string,T.IUniform>){Object.assign(this.shafts.uniforms,uniforms);}
  bindCloudShadows(uniforms:Record<string,T.IUniform>){
   this.shafts.uniforms.cloudShadowMap=uniforms.cloudShadowMap;
   this.shafts.uniforms.cloudDrift=uniforms.cloudDrift;
  }
- setAirLight(sun:T.Vector3,color:T.Color,elevation:number,coverage:number,rain:number){
+ setAirLight(sun:T.Vector3,color:T.Color,elevation:number,coverage:number,rain:number,hour:number){
   const smooth=T.MathUtils.smoothstep;
   this.shafts.uniforms.strength.value=.28*smooth(elevation,-.006,.085)*(1-smooth(elevation,.28,.65))*
    smooth(coverage,.10,.49)*(1-smooth(coverage,.72,.97))*(1-rain);
+  const morning=hour<12?1:.58;
+  this.shafts.uniforms.marineDensity.value=morning*smooth(elevation,-.012,.032)
+   *(1-smooth(elevation,.14,.48))*(1-smooth(coverage,.63,.94))*(1-rain);
   this.shafts.uniforms.sun.value.copy(sun);
   this.shafts.uniforms.lightColor.value.copy(color);
  }
@@ -79,14 +103,14 @@ void main(){
  constructor(scene:T.Scene,camera:T.PerspectiveCamera,volumes:CloudVolumes){super();this.scene=scene;this.camera=camera;this.volumes=volumes;}
  setResolution(scale:number){this.scale=T.MathUtils.clamp(scale,.15,.5);this.volumes.setDetail(this.scale);this.setSize(this.width,this.height);}
  setSize(width:number,height:number){this.width=width;this.height=height;this.target.setSize(Math.max(1,Math.round(width*this.scale)),Math.max(1,Math.round(height*this.scale)));}
- render(renderer:T.WebGLRenderer,write:T.WebGLRenderTarget,read:T.WebGLRenderTarget){
+ render(renderer:T.WebGLRenderer,write:T.WebGLRenderTarget,read:T.WebGLRenderTarget,dt:number){
   this.volumes.setView(this.camera);
   this.volumes.setSceneDepth(read.depthTexture,this.target.width,this.target.height,this.camera.far);
   const clear=new T.Color();renderer.getClearColor(clear);const alpha=renderer.getClearAlpha(),auto=renderer.autoClear;renderer.autoClear=true;renderer.setClearColor(0x000000,0);
   try{renderer.setRenderTarget(this.target);renderer.clear();renderer.autoClear=false;
    const u=this.shafts.uniforms;
-   if(u.strength.value>.0001&&read.depthTexture&&u.cloudShadowMap.value){
-    u.sceneDepth.value=read.depthTexture;u.logFar.value=Math.log2(this.camera.far+1);
+   if((u.strength.value>.0001||u.marineDensity.value>.001)&&read.depthTexture&&u.cloudShadowMap.value&&this.shafts.uniforms.coastLightMap?.value){
+    u.airTime.value+=dt||0;u.sceneDepth.value=read.depthTexture;u.logFar.value=Math.log2(this.camera.far+1);
     u.eye.value.setFromMatrixPosition(this.camera.matrixWorld);
     u.cameraWorld.value.copy(this.camera.matrixWorld);u.inverseProjection.value.copy(this.camera.projectionMatrixInverse);
     this.shaftQuad.render(renderer);

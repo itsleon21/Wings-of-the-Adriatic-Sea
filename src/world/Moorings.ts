@@ -14,6 +14,14 @@ export function findMooring(d:IslandDefinition):MooringSite{
   const shore=harborPoint(d,local.shoreX,local.shoreZ),end=harborPoint(d,local.x,local.z);
   return {...local,...end,shoreX:shore.x,shoreZ:shore.z,dx:-local.dz,dz:local.dx,berth:new T.Vector3(end.x-24*local.dx,0,end.z-24*local.dz)};
  }
+ if(d.id==='pine'){
+  const shoreX=d.x-.03*d.rz;
+  let shoreZ=d.z;
+  while(shoreZ<d.z+d.rx && terrainHeight(d,shoreX,shoreZ+1)>2)shoreZ++;
+  const length=19,z=shoreZ+length;
+  return {id:d.id,name:'军港岛旧军港',shoreX,shoreZ,x:shoreX,z,dx:0,dz:1,length,
+   berth:new T.Vector3(shoreX+24,0,z+16),heading:Math.PI};
+ }
  if(!d.canonical&&d.id==='cove'){
   const angle=148*Math.PI/180,radius=348;
   const dx=Math.sin(angle),dz=Math.cos(angle),shoreX=d.x+dx*radius,shoreZ=d.z+dz*radius;
@@ -95,8 +103,40 @@ export class Moorings{
   for(const site of mooringSites){
    const group=new T.Group();group.name=site.name;group.position.set(site.shoreX,0,site.shoreZ);const angle=Math.atan2(site.dx,site.dz);group.rotation.y=angle;this.root.add(group);
    const add=(g:T.BufferGeometry,m:T.Material,x:number,y:number,z:number)=>{const o=new T.Mesh(g,m);o.position.set(x,y,z);o.castShadow=o.receiveShadow=true;group.add(o);return o;};
+   if(site.id==='pine'){
+    // The quay runs along the inner shore. The face stays clear for taxiing boats.
+    for(let i=-5;i<=5;i++){
+     const top=3.32-(i===5?.65:0);
+     add(new T.BoxGeometry(7.95,20,site.length+12),stone,i*8,top-10,(site.length-12)/2);
+     if(i%2===0)add(new T.CylinderGeometry(.52,.72,1.2,9),iron,i*8,top+.55,site.length-2);
+     add(new T.BoxGeometry(7.3,.48,.35),wood,i*8,top-.75,site.length+.06);
+    }
+    const patina=new T.MeshStandardMaterial({color:0x666d49,roughness:1});
+    const scrub=new T.IcosahedronGeometry(1,1);
+    const overgrowth=new T.MeshStandardMaterial({color:0x4f6035,roughness:.98});
+    for(const x of [-39,-22,13,27,38]){
+     add(new T.BoxGeometry(2.8,.04,1.05),patina,x,3.33,5);
+     const patch=add(scrub.clone(),overgrowth,x,3.6,5.1);
+     patch.geometry.scale(1.15,.38,.81);
+     const creepers=add(scrub.clone(),overgrowth,x,2.87,site.length-.10);
+     creepers.geometry.scale(.75,.68,.23);
+    }
+    scrub.dispose();
+    // Disused slipway winch on the landward end, with an empty cradle and broken rail.
+    for(const x of [-34,-30]){
+     add(new T.BoxGeometry(.25,.24,12),iron,x,3.43,2);
+     add(new T.BoxGeometry(.5,2.1,1.4),iron,x,4.3,-1);
+    }
+    const drum=add(new T.CylinderGeometry(.78,.78,4.6,14),iron,-32,4.8,-1);
+    drum.rotation.z=Math.PI/2;
+    for(let i=0;i<4;i++){
+     const block=add(new T.BoxGeometry(2.6,1.15,1.6),stone,37+i%2*2.4,3.25+Math.floor(i/2)*.45,-3+i*1.4);
+     block.rotation.y=i*.47;
+    }
+   }else{
    add(deckGeometry(6,site.length-8,(site.length-8)/2),decking,0,3,(site.length-8)/2);add(deckGeometry(15,8,site.length-4),decking,0,3,site.length-4);
    for(let z=2;z<site.length;z+=4){add(new T.BoxGeometry(6.2,.12,.16),wood,0,3.36,z);if(z%12===2)for(const x of[-2.6,2.6])add(new T.CylinderGeometry(.19,.24,7,7),wood,x,-.65,z);}
+   }
    for(const x of[-6,6]){add(new T.CylinderGeometry(.35,.42,.8,8),iron,x,3.7,site.length-3);add(new T.CylinderGeometry(.10,.13,3.8,6),iron,x,5.1,site.length-3);add(new T.SphereGeometry(.28,8,6),this.lamps,x,7.1,site.length-3);}
    add(new T.BoxGeometry(9,2.2,9),stone,0,1.6,1);add(new T.BoxGeometry(3,1.3,.22),stone,0,3.94,site.length-5);
    // Merge the repeated planks and piles by material, preserving physical geometry and lamp emissive control.
@@ -105,6 +145,7 @@ export class Moorings{
    this.fittings.push({mesh:fittings,center:group.localToWorld(new T.Vector3(0,3,site.length-4)),
     lamps:[-6,6].map(x=>group.localToWorld(new T.Vector3(x,7.1,site.length-3)))});
    const collision=(x:number,y:number,z:number,w:number,h:number,l:number)=>blockers.push(new T.Box3(new T.Vector3(x-w/2,y-h/2,z-l/2),new T.Vector3(x+w/2,y+h/2,z+l/2)).applyMatrix4(group.matrixWorld));
+   if(site.id==='pine')collision(0,-6.68,(site.length-12)/2,88,20,site.length+12);
    for(let z=3;z<site.length;z+=6)collision(0,1,z,6,5,6.2);
    collision(0,1,site.length-4,15,5,8);collision(0,1,1,9,5,9);
    for(const x of[-6,6])collision(x,5.2,site.length-3,.8,4.5,.8);

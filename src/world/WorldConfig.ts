@@ -1,11 +1,13 @@
+import {pineLimestoneRelief} from './PineRelief.ts';
 import {harborOuterShore,harborRelief} from './HarborRelief.ts';
 export interface IslandDefinition { id:string; name:string; x:number; z:number; rx:number; rz:number; height:number; seed:number; bay:boolean; canonical?:boolean }
+const originalLighthouseHeight=130;
 const islandTemplates:IslandDefinition[] = [
  {id:'harbor',name:'港口基地',x:3300,z:450,rx:472.5,rz:405,height:145,seed:13,bay:true},
  {id:'town',name:'风车小镇',x:400,z:-2600,rx:864*Math.sqrt(.8),rz:585*Math.sqrt(.8),height:126,seed:37,bay:true},
- {id:'lighthouse',name:'灯塔岛',x:3000,z:120,rx:310*Math.sqrt(.6),rz:350*Math.sqrt(.6),height:130,seed:63,bay:false},
+ {id:'lighthouse',name:'灯塔岛',x:3000,z:120,rx:310*Math.sqrt(.6),rz:350*Math.sqrt(.6),height:originalLighthouseHeight*2/3,seed:63,bay:false},
  {id:'cove',name:'隐秘海湾',x:-2900,z:-2500,rx:400,rz:300,height:120,seed:81,bay:true},
- {id:'pine',name:'松林岛',x:-250,z:4000,rx:365*1.06,rz:319*1.06,height:112,seed:107,bay:false},
+ {id:'pine',name:'军港岛',x:-250,z:4000,rx:365*1.06,rz:319*1.06,height:112,seed:107,bay:false},
  {id:'coral',name:'珊瑚群岛',x:3200,z:3800,rx:450,rz:370,height:24,seed:151,bay:false},
 ];
 /** Fixed sea seed gives reproducible, irregular spacing while preserving the harbour runway. */
@@ -103,7 +105,13 @@ export function northCoastHeight(x:number,z:number){
  if(v>820||Math.abs(x-northCoast.x)>northCoast.rx*1.125)return -30;
  const {shore,beach,cliff}=northProfile(x),inland=shore-v;
  const shelf=4*smooth(-9,beach,inland);
- const rockFace=cliff*smooth(beach,beach+30+beach*.43,inland);
+ // Where limestone reaches the water, a jointed wave-cut platform ends at a scarp.
+ // The same surface relaxes into a continuous beach in the low coves.
+ const outcrop=smooth(17,44,cliff);
+ const joint=11*Math.sin(x*.009+.6*Math.cos(x*.003))+5*Math.sin(x*.024);
+ const toe=beach+joint*outcrop;
+ const rockFace=cliff*((1-outcrop)*smooth(beach,beach+30+beach*.43,inland)
+  +outcrop*(.22*smooth(-8,toe,inland)+.64*smooth(toe,toe+18,inland)+.14*smooth(toe+26,toe+75,inland)));
  let mountain=0,cut=0;
  if(inland>110){
   for(const f of northMassifs)mountain=Math.max(mountain,f.peak*(1-smooth(.04,1.50,landformDistance(x,z,f))));
@@ -134,7 +142,7 @@ export function townLocal(d:IslandDefinition,x:number,z:number){
  return{x:d.x+townCos*dx-townSin*dz,z:d.z+townCos*dz+townSin*dx};
 }
 export function terrainRadii(d:IslandDefinition){
- if(d.id==='harbor'||d.id==='hotel'||d.id==='cove'&&!d.canonical)return {rx:d.rz,rz:d.rx};
+ if(d.id==='harbor'||d.id==='hotel'||(d.id==='cove'||d.id==='pine')&&!d.canonical)return {rx:d.rz,rz:d.rx};
  if(d.id==='town'&&!d.canonical){
   return {rx:Math.hypot(d.rx*townCos,d.rz*townSin)*1.1,rz:Math.hypot(d.rx*townSin,d.rz*townCos)*1.1};
  }
@@ -143,8 +151,6 @@ export function terrainRadii(d:IslandDefinition){
 export const harborRunway=Object.freeze({x:harbor.x-510,z:harbor.z,dx:0,dz:1,heading:Math.PI,length:950,width:190});
 export function onHarborRunway(distance:number){return{x:harborRunway.x+distance*harborRunway.dx,z:harborRunway.z+distance*harborRunway.dz};}
 export const smooth=(a:number,b:number,x:number)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
-export const pineStreamX=(nz:number)=>.07+.08*Math.sin(6*nz)+.045*Math.sin(11*nz+.7)-.29*(1-smooth(-.48,.12,nz));
-export const pineStreamLevel=(nz:number)=>53*Math.max(0,.92-nz)**1.35-.22;
 export function pineGrove(x:number,z:number){
  const west=Math.exp(-(((x+171)/122)**2+((z+64)/136)**2));
  const north=Math.exp(-(((x-34)/151)**2+((z+169)/80)**2));
@@ -212,6 +218,7 @@ export function terrainHeight(d:IslandDefinition,x:number,z:number) {
  if(d.id==='harbor'&&!d.canonical){const p=harborLocal(d,x,z);return terrainHeight(canonicalHarbor(d),p.x,p.z);}
  if(d.id==='hotel')return insideHotel((d.z-z)/hotelScale,(x-d.x)/hotelScale)?d.height:-25;
  if(d.id==='town'&&!d.canonical){const p=townLocal(d,x,z);return terrainHeight(canonicalHarbor(d),p.x,p.z);}
+ if(d.id==='pine'&&!d.canonical){const p=harborLocal(d,x,z);return terrainHeight(canonicalHarbor(d),p.x,p.z);}
  if(d.id==='north-coast')return northCoastHeight(x,z);
  if(d.id==='coral')return coralBedHeight(d,x,z);
 
@@ -224,28 +231,38 @@ export function terrainHeight(d:IslandDefinition,x:number,z:number) {
  }
  const lx=x-d.x,lz=z-d.z, angle=Math.atan2(lz/d.rz,lx/d.rx);
  // The town is a broad, lopsided headland; the base retains its compact horseshoe.
- const coast=d.id==='town'?Math.max(.80,Math.min(1.08,1+.14*Math.cos(angle-.25)+.085*Math.sin(angle*3-.8)-.045*Math.cos(angle*5))):d.id==='lighthouse'?1+.14*Math.cos(angle-.9)+.09*Math.sin(2*angle+.65)+.047*Math.cos(5*angle-.45):d.id==='pine'?1+.09*Math.cos(angle+.65)+.055*Math.sin(angle*3-.7)+.035*Math.sin(angle*7):1+0.065*Math.sin(angle*5+d.seed)+0.04*Math.cos(angle*9+d.seed);
+ const coast=d.id==='town'?Math.max(.80,Math.min(1.08,1+.14*Math.cos(angle-.25)+.085*Math.sin(angle*3-.8)-.045*Math.cos(angle*5))):d.id==='lighthouse'?1+.095*Math.cos(angle-.9)+.035*Math.sin(2*angle+.65):d.id==='pine'?1+.09*Math.cos(angle+.65)+.055*Math.sin(angle*3-.7)+.035*Math.sin(angle*7):1+0.065*Math.sin(angle*5+d.seed)+0.04*Math.cos(angle*9+d.seed);
  const r=Math.hypot(lx/d.rx,lz/d.rz)/coast;
  if(r>1.08)return -30;
  const nx=lx/d.rx,nz=lz/d.rz;
  const gaussian=(cx:number,cz:number,sx:number,sz:number)=>Math.exp(-(((nx-cx)/sx)**2+((nz-cz)/sz)**2));
  let h:number;
  if(d.id==='lighthouse'){
-  // A single broad summit falls through rocky shoulders to a low landing shelf.
-  const taper=1-smooth(.77,1.035,r);
-  const summit=d.height-22*smooth(.045,.28,r)-42*smooth(.18,.68,r)-54*smooth(.46,.98,r);
-  const shoulders=(23*gaussian(-.53,.21,.26,.33)+18*gaussian(.30,-.48,.29,.24)-15*gaussian(.39,.37,.28,.23))*smooth(.13,.42,r);
-  const cliffs=(5*Math.sin(lx*.049+lz*.028)+3*Math.cos(lz*.061-lx*.014))*smooth(.49,.72,r)*(1-smooth(.79,.98,r));
-  h=-24+(24+Math.min(summit+shoulders+cliffs,d.height-12*smooth(.045,.19,r)))*taper;
+  // A single rounded hill with a gently asymmetric slope and a low rocky shore.
+  const hill=1-smooth(.045,1.075,r);
+  const slope=9*nx-7*nz;
+  const contour=-24+(24+originalLighthouseHeight+slope*smooth(.12,.45,r))*Math.pow(hill,.84);
+  // Compress the dry slope while retaining the waterline and nearshore seabed.
+  h=contour>0?contour*(d.height/originalLighthouseHeight):contour;
  }else if(d.id==='pine'){
-  const ridges=70*gaussian(-.33,-.22,.41,.57)+37*gaussian(.38,.04,.35,.49)+29*gaussian(.05,-.62,.52,.29);
-  const valley=15*gaussian(.03,.39,.20,.56);
-  const folds=(5*Math.sin(lx*.021+lz*.018)+3.4*Math.cos(lz*.031-lx*.012))*(1-smooth(.72,.99,r));
-  const shoreline=1-smooth(.70,1.06,r);
-  h=-23+shoreline*(34+ridges-valley+folds+36*gaussian(-.36,-.36,.19,.25));
-  const bank=Math.abs(nx-pineStreamX(nz))*d.rx;
-  const channel=smooth(-.66,-.50,nz)*(1-smooth(.86,.96,nz))*(1-smooth(3,32,bank));
-  h+=channel*((pineStreamLevel(nz)-.85+bank*.19)-h);
+  // A raised western limestone spine and two low headlands enclose an east-facing inlet.
+  const spur=1-smooth(.15,.50,Math.abs(nx+.41+.22*nz));
+  const shelf=1-smooth(.76,1.025,r);
+  const spine=spur*(42+38*gaussian(-.39,-.40,.42,.43));
+  h=-25+shelf*(44+spine+22*gaussian(.46,-.44,.43,.22)+14*gaussian(.42,.46,.45,.18));
+  const yard=Math.max(Math.abs(nx+.24)/.25,Math.abs(nz+.12)/.20);
+  h+=(46-h)*(1-smooth(.83,1.22,yard));
+  // Cut the whole harbour basin through the eastern shoulder, with a wider outlet at sea.
+  const inletEdge=.32+.13*Math.max(0,nx)+.025*Math.sin(lx*.052+Math.sign(nz)*.9)+.019*Math.cos(lx*.027);
+  const basinEdge=Math.max(.20-nx,Math.abs(nz-.03)-inletEdge);
+  const inlet=1-smooth(-.034,.076,basinEdge);
+  const headland=smooth(.22,.52,nx)*(1-smooth(.54,.72,Math.abs(nz)))*shelf;
+  const rim=smooth(-.018,.09,basinEdge)*(1-smooth(.15,.29,basinEdge));
+  // The two rocky shoulders step down from the crest towards the water.
+  h+=headland*rim*(12+21*gaussian(.66,-.36,.19,.18)+13*gaussian(.72,.38,.22,.19));
+  h+=(-16-h)*inlet;
+  const exposed=Math.max(headland*rim,smooth(.49,.79,r)*shelf*(1-inlet)*.72);
+  h+=pineLimestoneRelief(lx,lz,h,exposed*smooth(2,13,h));
  }else{
   const north=1-smooth(-.75,.25,nz),ridge=6*Math.sin(lx*.018)+4*Math.cos(lz*.027+lx*.009);
   const high=(d.id==='town'?216:d.height)*(.48+.38*north)+ridge+28*gaussian(.08,-.63,.28,.23);
@@ -255,7 +272,11 @@ export function terrainHeight(d:IslandDefinition,x:number,z:number) {
   const terraces=town?(-9+13.5*smooth(-38,18,inland)+13*smooth(78,150,inland)+20*smooth(220,320,inland)+34*smooth(390,510,inland)+28*smooth(560,700,inland)):harborTerraceHeight(inland);
   h=Math.min(h,terraces);
   if(!town)h+=54*gaussian(-.43,-.64,.20,.26)*smooth(155,270,inland);
-  else h+=102*gaussian(-.46,-.52,.43,.25)*smooth(260,410,inland)+95*gaussian(.38,-.62,.34,.23)*smooth(350,490,inland);
+  else {
+   const saddle=24*gaussian(-.03,-.51,.17,.36);
+   const bluff=18*smooth(95,134,lx+.42*lz)*(1-smooth(205,242,lx+.42*lz))*gaussian(.32,-.40,.43,.35);
+   h+=(102*gaussian(-.46,-.52,.43,.25)-saddle+bluff)*smooth(260,410,inland)+95*gaussian(.38,-.62,.34,.23)*smooth(350,490,inland);
+  }
  }
  if(d.id==='town'){
   // Preserve the landing beach; compress the high terraces to the reference skyline.

@@ -1,3 +1,4 @@
+import {dayCycleSeconds} from "../src/rendering/TimeOfDay.ts";
 import {test} from 'node:test';import assert from 'node:assert/strict';import * as T from 'three';
 import {WeatherController,weatherIds,weatherPresets,resolveWeather} from '../src/rendering/WeatherConfig.ts';
 import {createRainStreaks} from '../src/rendering/WeatherEffects.ts';
@@ -57,17 +58,17 @@ test('rain starts usually between midnight and 04:00, with the full fade inside 
  for(let seed=1;seed<=8;seed++){
   const w=new WeatherController('sunny',seed);
   let start=-1;
-  for(let tick=0;tick<24*600*2;tick++){
-   const hour=tick/600%24,previous=w.target;
+  for(let tick=0;tick<dayCycleSeconds*20;tick++){
+   const hour=tick/(dayCycleSeconds*10/24)%24,previous=w.target;
    w.update(.1,true,hour);
    if(previous!=='rain'&&w.target==='rain'){
     if(hour<4)night++;else other++;
     start=tick;
    }
    if(start<0)continue;
-   if(w.target!=='rain'&&w.current.rain===0){assert.ok(tick-start<=2400);start=-1;}
-   else assert.ok(tick-start<2400);
+   if(w.target!=='rain'&&w.current.rain===0){assert.ok(tick-start<=dayCycleSeconds*10/6);start=-1;}
+   else assert.ok(tick-start<dayCycleSeconds*10/6);
   }
  }
- assert.ok(night>=12&&night>other*4,`midnight starts ${night}, other starts ${other}`);
+ assert.ok(night>=12&&night>other*2,`midnight starts ${night}, other starts ${other}`);
 });

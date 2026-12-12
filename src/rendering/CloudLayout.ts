@@ -11,14 +11,14 @@ const profiles:Record<WeatherId,{count:number;width:number}>={
 };
 const rainShapes:CloudShape[]=['bank','anvil','tower','bank','broken'];
 const fairShapes:CloudShape[]=['cumulus','cumulus','tower','broken','anvil'];
-const cloudyShapes:Record<Exclude<CloudLayer,'cove-mist'>,CloudShape[]>={
+const cloudyShapes:Record<Exclude<CloudLayer,'cove-mist'|'pine-mist'>,CloudShape[]>={
  sea:['humilis','streak'],
  island:['tower','cumulus','humilis'],
  cruising:['cumulus','humilis','cumulus','tower','humilis','broken'],
  upper:['humilis','cumulus','bank','tower'],
  high:['streak','broken'],
 };
-export type CloudLayer='cove-mist'|'sea'|'island'|'cruising'|'upper'|'high';
+export type CloudLayer='pine-mist'|'cove-mist'|'sea'|'island'|'cruising'|'upper'|'high';
 interface CloudCell{
  x:number;z:number;y:number;width:number;height:number;depth:number;shape:CloudShape;
  variant:number;rotation:number;seed:number;island:boolean;layer:CloudLayer;density?:number;opacity?:number;anchored?:boolean;
@@ -55,7 +55,7 @@ export class IslandCloudWatch{
 export function createCloudLayout(seed:number,weather:WeatherId='cloudy'){
  const rng=random(seed),cells:CloudCell[]=[],p=profiles[weather];
  const cove=islands.find(island=>island.id==='cove')!;
- const cell=(x:number,z:number,layer:Exclude<CloudLayer,'cove-mist'>,floor=0):CloudCell=>{
+ const cell=(x:number,z:number,layer:Exclude<CloudLayer,'cove-mist'|'pine-mist'>,floor=0):CloudCell=>{
   const high=layer==='high';
   const choices:CloudShape[]=weather==='cloudy'?cloudyShapes[layer]:layer==='sea'?['broken','streak','broken']:layer==='island'?['cumulus','broken','cumulus']:high?['streak','bank']:weather==='rain'?rainShapes:fairShapes;
   const shape=choices[Math.floor(rng()*choices.length)];

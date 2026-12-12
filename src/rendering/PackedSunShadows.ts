@@ -1,3 +1,4 @@
+import {coastLightGLSL} from './CoastLight.ts';
 import * as T from 'three';
 import {rasterCloudShadows} from './CloudShadowMap.ts';
 import type {createCloudLayout} from './CloudLayout.ts';
@@ -8,6 +9,8 @@ export class PackedSunShadows{
  private cameras=[new T.OrthographicCamera(-70,70,70,-70,.5,500),new T.OrthographicCamera(-1400,1400,1400,-1400,.5,5000),new T.OrthographicCamera(-14,14,14,-14,.5,200)];
  private depth=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,side:T.DoubleSide});
  readonly uniforms={packedShadowSize:{value:2048},packedSunNear:{value:this.targets[0].texture},packedSunFar:{value:this.targets[1].texture},packedNearMatrix:{value:new T.Matrix4()},packedFarMatrix:{value:new T.Matrix4()},packedFocus:{value:new T.Vector3()},packedEnabled:{value:1},airSun:{value:new T.Vector3()},airColor:{value:new T.Color()},airWarmth:{value:0}};
+ private coastLight?:Record<string,T.IUniform>;
+ bindCoastLight(uniforms:Record<string,T.IUniform>){this.coastLight=uniforms;}
  private aircraft?:T.Object3D;private aircraftFocus=new T.Vector3();private aircraftDirty=true;private aircraftMatrix=new T.Matrix4();
  setAircraft(root:T.Object3D){this.aircraft=root;this.aircraftDirty=true;}
  get seaCloudUniforms(){const u=this.uniforms as unknown as Record<string,T.IUniform>;return {cloudShadowMap:u.cloudShadowMap,cloudDrift:u.cloudDrift,cloudCover:u.cloudCover};}
@@ -31,13 +34,14 @@ export class PackedSunShadows{
  prepare(root:T.Object3D){this.aircraftDirty=true;this.nearFocus.set(Infinity,0,0);this.farFocus.set(Infinity,0,0);root.traverse(o=>{if(!(o instanceof T.Mesh))return;for(const m of Array.isArray(o.material)?o.material:[o.material]){
   if(!(m instanceof T.MeshStandardMaterial)||this.prepared.has(m))continue;this.prepared.add(m);const before=m.onBeforeCompile;
   const cacheKey=m.customProgramCacheKey.bind(m);
+  const usesCoast=!!this.coastLight;
   const vesselSurface=m.userData.vesselSurface===true;
   const airframe=m.userData.aircraftSurface===true;
-  if(vesselSurface||airframe){
+  if(vesselSurface||airframe||usesCoast){
    const baseKey=cacheKey();
-   m.customProgramCacheKey=()=>baseKey+(airframe?'|airframe-shadow-v2':'|vessel-shadow-offset');
+   m.customProgramCacheKey=()=>baseKey+(airframe?'|airframe-shadow-v2':vesselSurface?'|vessel-shadow-offset':'')+(usesCoast?'|coast-skyline':'');
   }
-  m.onBeforeCompile=(shader,renderer)=>{before.call(m,shader,renderer);Object.assign(shader.uniforms,this.uniforms);
+  m.onBeforeCompile=(shader,renderer)=>{before.call(m,shader,renderer);Object.assign(shader.uniforms,this.uniforms,this.coastLight);
    shader.vertexShader='varying vec3 vPackedWorld;varying vec3 vPackedNormal;\n'+shader.vertexShader;
    shader.vertexShader=shader.vertexShader.replace('#include <defaultnormal_vertex>','#include <defaultnormal_vertex>\nvPackedNormal=inverseTransformDirection(normalize(transformedNormal),viewMatrix);');
    shader.vertexShader=shader.vertexShader.replace('#include <worldpos_vertex>',`#include <worldpos_vertex>
@@ -46,7 +50,8 @@ vec4 packedWorld=vec4(transformed,1.);
 packedWorld=instanceMatrix*packedWorld;
 #endif
 vPackedWorld=(modelMatrix*packedWorld).xyz;`);
-   shader.fragmentShader=`varying vec3 vPackedWorld;varying vec3 vPackedNormal;uniform float packedShadowSize;
+   shader.fragmentShader=`${usesCoast?coastLightGLSL:''}
+varying vec3 vPackedWorld;varying vec3 vPackedNormal;uniform float packedShadowSize;
 uniform sampler2D packedSunNear;uniform sampler2D packedSunFar;uniform mat4 packedNearMatrix;uniform mat4 packedFarMatrix;uniform vec3 packedFocus;uniform float packedEnabled;uniform sampler2D packedAircraft;uniform mat4 packedAircraftMatrix;uniform float packedAircraftEnabled;uniform vec3 packedAircraftFocus;uniform sampler2D cloudShadowMap;uniform float cloudCover;uniform vec2 cloudDrift;uniform float cloudEnabled;uniform vec2 cloudSun;uniform vec3 airSun;uniform vec3 airColor;uniform float airWarmth;
 float packedShadowUV(sampler2D map,vec3 p,float bias){if(any(lessThan(p,vec3(0.)))||any(greaterThan(p,vec3(1.))))return 1.;// A fixed world-space bias avoids discontinuous receiver derivatives at triangulated facade edges.
 // Interpolate comparison results, never packed RGBA depth. This removes texel-sized steps.
@@ -99,7 +104,9 @@ if(packedAircraftEnabled>.5&&distance(vPackedWorld,packedAircraftFocus)<36.){
 vec3 cloudLayers=texture2D(cloudShadowMap,(vPackedWorld.xz-vPackedWorld.y*cloudSun-cloudDrift)/22000.+.5).rgb;
 float cloudShade=cloudCover<.38?cloudLayers.r*cloudCover/.38:cloudCover<.62?mix(cloudLayers.r,cloudLayers.g,smoothstep(.38,.62,cloudCover)):mix(cloudLayers.g,cloudLayers.b,smoothstep(.62,.97,cloudCover));
 if(isnan(packedVisibility)||isinf(packedVisibility))packedVisibility=1.;
-packedVisibility=mix(1.,packedVisibility,packedEnabled*.94)*(1.-cloudShade*(.48+.20*airWarmth)*cloudEnabled);reflectedLight.directDiffuse*=packedVisibility;reflectedLight.directSpecular*=packedVisibility;
+packedVisibility=mix(1.,packedVisibility,packedEnabled*.94);
+${usesCoast?`if(coastSun.z>.002)packedVisibility=min(packedVisibility,1.-.89*headlandShadow(coastAirAt(vPackedWorld.xz),vPackedWorld.y));`:''}
+packedVisibility*=1.-cloudShade*(.48+.20*airWarmth)*cloudEnabled;reflectedLight.directDiffuse*=packedVisibility;reflectedLight.directSpecular*=packedVisibility;
 ${airframe?`#ifdef USE_CLEARCOAT
  clearcoatSpecularDirect*=packedVisibility;
 #endif
@@ -134,7 +141,9 @@ ${airframe?`#ifdef USE_CLEARCOAT
   const drawFar=farDelta>=484&&(!drawNear||farDelta>=1296);
   this.uniforms.packedFocus.value.copy(drawNear?focus:this.nearFocus);
   if(!drawAircraft&&!drawNear&&!drawFar)return;
-  const hidden:T.Object3D[]=[];scene.traverseVisible(o=>{if((o instanceof T.Mesh||o instanceof T.Points||o instanceof T.Line)&&!o.castShadow){o.visible=false;hidden.push(o);}});
+  const hidden:T.Object3D[]=[];
+  const casters=drawNear||drawFar?scene:this.aircraft!;
+  casters.traverseVisible(o=>{if((o instanceof T.Mesh||o instanceof T.Points||o instanceof T.Line)&&!o.castShadow){o.visible=false;hidden.push(o);}});
   if(aircraftVisible){this.aircraft!.getWorldPosition(this.aircraftFocus);this.aircraft!.visible=false;}
   const previous=renderer.getRenderTarget(),override=scene.overrideMaterial,background=scene.background,clear=new T.Color();renderer.getClearColor(clear);const alpha=renderer.getClearAlpha(),auto=renderer.autoClear;
   scene.overrideMaterial=this.depth;scene.background=null;renderer.autoClear=true;renderer.setClearColor(0xffffff,1);

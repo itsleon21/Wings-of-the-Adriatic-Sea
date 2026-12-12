@@ -47,3 +47,15 @@ export function appendSurfacePolygon(d:IslandDefinition,polygon:GroundPoint[],of
   }
  }
 }
+
+
+/** A level floor over a footing that extends below all sampled ground. */
+export function levelFoundation(d:IslandDefinition,x:number,z:number,width:number,depth:number){
+ let low=Infinity,high=-Infinity;
+ const columns=Math.ceil(width/2),rows=Math.ceil(depth/2);
+ for(let i=0;i<=columns;i++)for(let j=0;j<=rows;j++){
+  const height=terrainSurfaceHeight(d,x+(i/columns-.5)*width,z+(j/rows-.5)*depth);
+  low=Math.min(low,height);high=Math.max(high,height);
+ }
+ return {floor:high+.3,bottom:low-1.5};
+}

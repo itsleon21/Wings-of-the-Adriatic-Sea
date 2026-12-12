@@ -16,7 +16,7 @@ export function daylightAt(hour:number){
  return{hour:h,sunset,solarElevation:elevation,solarDirection:raw,moonDirection,phase,day,warm,nightness,direction,color,label:`${String(Math.floor(h)).padStart(2,'0')}:${String(Math.floor(h%1*60)).padStart(2,'0')}`};
 }
 export type DaylightValues=ReturnType<typeof daylightAt>;
-export const dayCycleSeconds=24*60;
+export const dayCycleSeconds=35*60;
 /** One full day takes 24 real minutes (60 seconds per game hour). All clocks stop on pause, help or hidden pages. */
 export class TimeOfDay{
  hour=8;automatic=true;private chosen:TimeId='morning';private destination?:number;
