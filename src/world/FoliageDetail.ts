@@ -79,7 +79,7 @@ function canopyLOD(material:T.MeshStandardMaterial,near:boolean){
 
 export function addCanopyDetails(root:T.Group,crowns:T.InstancedMesh[]){
  const count=crowns.reduce((sum,mesh)=>sum+mesh.count,0);if(!count)return;
- const material=new T.MeshStandardMaterial({color:0xffffff,map:leafTexture(),alphaTest:.40,side:T.DoubleSide,roughness:.86,vertexColors:true});canopyLOD(material,true);
+ const material=new T.MeshStandardMaterial({color:0xffffff,map:leafTexture(),alphaTest:.40,side:T.DoubleSide,roughness:.86,vertexColors:true});material.userData.leafy=true;canopyLOD(material,true);
  const near=new T.InstancedMesh(leafClusterGeometry(),material,count);
  const profiles=new T.InstancedBufferAttribute(new Float32Array(count),1).setUsage(T.DynamicDrawUsage);
  near.geometry.setAttribute('twigProfile',profiles);

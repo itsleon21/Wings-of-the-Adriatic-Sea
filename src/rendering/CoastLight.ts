@@ -8,7 +8,8 @@ const west = -columns * metres / 2, north = -7680;
 const slopes = [.025, .16, .46] as const;
 const southing = .35;
 
-export function bakeCoastLight() {
+export function bakeCoastLight(cached?:Uint8Array) {
+ if(cached)return coastTexture(cached);
  const count = columns * rows;
  const land = new Float32Array(count);
  const proximity = new Float32Array(count).fill(1100);
@@ -56,6 +57,9 @@ export function bakeCoastLight() {
    [ahead,here]=[here,ahead];
   }
  }
+ return coastTexture(data);
+}
+function coastTexture(data:Uint8Array){
  const texture = new T.DataTexture(data, columns*2, rows, T.RGBAFormat);
  texture.name = 'Adriatic headland shadow heights and coastal air';
  texture.magFilter = texture.minFilter = T.LinearFilter;

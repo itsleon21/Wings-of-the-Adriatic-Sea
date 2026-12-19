@@ -1,4 +1,5 @@
 import {createSettlementOcclusion,settlementContactAO} from './SettlementOcclusion.ts';
+import {shadeGround} from './GroveShade.ts';
 import {karstGrain} from './KarstGrain.ts';
 import type {HousePlot} from '../world/SettlementLayout.ts';
 import {createSettlementLightMap} from './SettlementLightMap.ts';
@@ -7,6 +8,7 @@ import {TerrainMaterial,terrainScanFunctions,terrainScanColor,terrainScanNormal,
 
 /** World-space grain works across terrain, rotated houses and reusable rock instances. */
 export class IslandSurface {
+ readonly sun=new T.Vector3(0,1,0);
  private contact=createSettlementOcclusion([]);private scans=new TerrainMaterial();readonly ready=this.scans.ready;
  private night={value:0};private district=createSettlementLightMap([]);
  private wetness={value:0};private texture=karstGrain();private prepared=new WeakSet<T.Material>();
@@ -34,10 +36,22 @@ export class IslandSurface {
     shader.fragmentShader=shader.fragmentShader.replace('#include <metalnessmap_fragment>','#include <metalnessmap_fragment>\nmetalnessFactor = vBuildingSurface == 4. ? .55 : 0.;');
    }
    shader.fragmentShader='uniform float districtNight;uniform sampler2D districtMap;uniform vec4 districtAreas[2];\n'+shader.fragmentShader;
+   const {grove,leafy,trail,hullPaint,vesselSurface}=material.userData;
    const rockAsset=Boolean(material.userData.coastalRock);
    const terrain=Boolean(material.userData.terrainBiome),sand=material.userData.terrainBiome==='sand';
    const pine=material.userData.terrainBiome==='pine',headland=material.userData.terrainBiome==='headland';
    const harbor=pine||material.userData.terrainBiome==='harbor',northCoast=material.userData.terrainBiome==='north-coast';
+   if(terrain){
+    shader.vertexShader='attribute float valleyLight; varying float vValley;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvValley=valleyLight;');
+    shader.fragmentShader='varying float vValley;\n'+shader.fragmentShader;
+    if(grove){
+     shader.uniforms.groveArea={value:grove.region};shader.uniforms.groveMap={value:grove.texture};shader.uniforms.groveSun={value:this.sun};
+     shader.fragmentShader='uniform vec4 groveArea; uniform vec3 groveSun; uniform sampler2D groveMap;\n'+shader.fragmentShader;
+    }
+    shader.fragmentShader=shader.fragmentShader.replace('#include <aomap_fragment>',`#include <aomap_fragment>
+     reflectedLight.indirectDiffuse*=vValley*mix(vec3(.78,.855,.945),vec3(1.),smoothstep(.53,.98,vValley));
+     ${grove?shadeGround:''}`);
+   }
    if(harbor){
     shader.vertexShader='attribute vec3 groundCover; varying vec3 vGroundCover;\n'+shader.vertexShader;
     shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvGroundCover=groundCover;');
@@ -52,7 +66,7 @@ export class IslandSurface {
     #ifdef USE_INSTANCING
      islandSurface=instanceMatrix*islandSurface;
     #endif
-    vIslandSurface=(modelMatrix*islandSurface).xyz;
+    vIslandSurface=${vesselSurface?'transformed':'(modelMatrix*islandSurface).xyz'};
     ${architecture?`vec3 buildingScale=vec3(1.);
     #ifdef USE_INSTANCING
     buildingScale=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
@@ -64,6 +78,17 @@ export class IslandSurface {
     islandNormal=pow(islandNormal,vec3(4.));islandNormal/=max(.001,islandNormal.x+islandNormal.y+islandNormal.z);
     float grain=dot(vec3(texture2D(islandGrain,vIslandSurface.yz*.07).r,texture2D(islandGrain,vIslandSurface.xz*.07).r,texture2D(islandGrain,vIslandSurface.xy*.07).r),islandNormal);
     float mottling=texture2D(islandGrain,vIslandSurface.xz*.0031).r;
+    ${leafy?`float leafSun=smoothstep(-.45,.9,surfaceNormal.y);
+    diffuseColor.rgb*=mix(vec3(.56,.65,.68),vec3(1.21,1.14,.92),leafSun);
+    float crownLight=smoothstep(.25,.74,grain*.69+.31*mottling);
+    diffuseColor.rgb*=mix(vec3(.65,.74,.78),vec3(1.33,1.23,1.07),crownLight);`:''}
+    ${trail?`float gravel=texture2D(islandGrain,vIslandSurface.xz*.18).r;
+    diffuseColor.rgb*=vec3(.92,.945,.96)*(.69+.43*grain+.23*gravel);`:''}
+    ${hullPaint?`float boot=1.-smoothstep(.12,.19,vIslandSurface.y);
+    float stripe=1.-smoothstep(.018,.018+max(.008,fwidth(vIslandSurface.y)),abs(vIslandSurface.y-.24));
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.065,.026,.016),boot);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.72,.63,.46),stripe*.86*(1.-smoothstep(.06,.19,fwidth(vIslandSurface.y))));
+    diffuseColor.rgb*=1.-.26*(1.-smoothstep(.24,.95,vIslandSurface.y))*(.45+grain);`:''}
     ${terrain?`float cliff=smoothstep(.12,.48,1.-surfaceNormal.y);
     vec2 regionalUV=vec2(dot(vIslandSurface.xz,vec2(.86,.50)),dot(vIslandSurface.xz,vec2(-.50,.86)));
     float districtRock=texture2D(islandGrain,regionalUV*vec2(.00042,.00083)).r;
@@ -102,9 +127,11 @@ export class IslandSurface {
     rock=mix(rock,vec3(.70,.68,.59),.59);
     exposed=max(exposed,(1.-scrub)*smoothstep(12.,64.,vIslandSurface.y)*.72);
     beach=mix(vec3(.44,.43,.39),vec3(.76,.74,.65),smoothstep(.23,.78,grain+weathering*.18));`:''}
+    float grassPatch=smoothstep(.26,.72,grassBreak*.64+mottling*.36);
+    grass*=mix(vec3(.64,.76,.74),vec3(1.32,1.15,.92),grassPatch);
     float mineralExposure=max(cliff,exposed);
     vec3 inland=mix(grass,rock,mineralExposure);
-    diffuseColor.rgb=mix(beach,inland,smoothstep(${sand?'4.,18.':'3.,12.'},vIslandSurface.y));
+    diffuseColor.rgb=mix(beach,inland,smoothstep(${sand?'4.,18.':'3.,12.'},vIslandSurface.y+(grassBreak-.5)*4.+(mottling-.5)*5.));
     diffuseColor.rgb=mix(diffuseColor.rgb,rock,mineralExposure*(1.-smoothstep(3.,12.,vIslandSurface.y)));
     ${harbor?`float bareCoast=vGroundCover.y*smoothstep(.07,.29,1.-surfaceNormal.y);
     diffuseColor.rgb=mix(diffuseColor.rgb,rock,bareCoast*.96);`:''}`:''}
@@ -129,7 +156,9 @@ export class IslandSurface {
     float joint=(1.-smoothstep(.025,.12,min(mortarEdge.x,mortarEdge.y)))*(1.-smoothstep(.25,.85,max(fwidth(masonry.x),fwidth(masonry.y))));
     diffuseColor.rgb*=1.+stone*wallDetail*((mottling-.5)*.18-joint*.22);
     diffuseColor.rgb*=1.-stone*.23*(1.-smoothstep(.6,3.1,vIslandSurface.y));`:''}
-    diffuseColor.rgb*=mix(vec3(1.),vec3(.88,.89,.85),rainStain*paleWall*wallDetail);
+    float footDamp=1.-smoothstep(.4,4.,vIslandSurface.y+(grain-.5));
+    diffuseColor.rgb*=mix(vec3(1.),vec3(.63,.69,.62),footDamp*paleWall);
+    diffuseColor.rgb*=mix(vec3(1.),vec3(.78,.81,.77),rainStain*paleWall*wallDetail);
     diffuseColor.rgb*=mix(vec3(1.+limewash,1.+limewash*.87,1.+limewash*.68),vec3(1.),roof);
     vec3 roofNormal=normalize(vBuildingNormal);
     vec2 across=normalize(vec2(roofNormal.z,-roofNormal.x)+vec2(.0001));
@@ -139,8 +168,11 @@ export class IslandSurface {
     float seam=1.-smoothstep(.035,.035+aa.x,edge.x)*smoothstep(.05,.05+aa.y,edge.y);
     float cell=fract(sin(dot(floor(tile),vec2(12.9898,78.233)))*43758.5453);
     float tileDetail=(1.-smoothstep(.5,1.6,max(aa.x,aa.y)))*(1.-smoothstep(150.,280.,distance(cameraPosition,vIslandSurface)));
-    diffuseColor.rgb*=mix(1.,mix(.94,1.08,cell)*(1.-seam*.18),roof*tileDetail);
+    diffuseColor.rgb*=mix(1.,mix(.85,1.12,cell)*(1.-seam*.18),roof*tileDetail);
     // Rounded pantiles catch the sun on alternate shoulders as the light moves.
+    // Fired clay varies by kiln batch. Keep the broad variation at altitude.
+    float firing=smoothstep(.27,.70,mottling*.62+grain*.38);
+    diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.76,.69,.66),vec3(1.14,1.18,1.09),firing),roof);
     float tileRelief=.018*cos(6.283185*tile.x)*roof*tileDetail+(grain-.5)*.022*paleWall*wallDetail;`:''}
     diffuseColor.rgb*=mix(.92,1.06,grain)*mix(.96,1.03,mottling);
     diffuseColor.rgb*=1.-islandWetness*.13;
@@ -153,11 +185,11 @@ export class IslandSurface {
     vec3 tileGrad=dFdx(tileRelief)*tileU+dFdy(tileRelief)*tileV;
     if(abs(tileDet)>1e-8)normal=normalize(abs(tileDet)*normal-sign(tileDet)*tileGrad);`);
    if(architecture||terrain)shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
-    if(districtNight>.001){float districtGlow=0.;for(int i=0;i<2;i++){vec2 uv=(vIslandSurface.xz-districtAreas[i].xy)/districtAreas[i].zw+.5;if(all(greaterThan(uv,vec2(.002)))&&all(lessThan(uv,vec2(.998)))){uv.x=(uv.x+float(i))*.5;vec4 bounce=texture2D(districtMap,uv);districtGlow=max(districtGlow,bounce.r*exp(-abs(vIslandSurface.y-bounce.g*300.)/14.));}}
-    totalEmissiveRadiance+=diffuseColor.rgb*vec3(.40,.20,.075)*districtGlow*districtNight*${architecture?'1.':'.30'};}`);
+    if(districtNight>.001){float districtGlow=0.,roomBounce=0.;for(int i=0;i<2;i++){vec2 uv=(vIslandSurface.xz-districtAreas[i].xy)/districtAreas[i].zw+.5;if(all(greaterThan(uv,vec2(.002)))&&all(lessThan(uv,vec2(.998)))){uv.x=(uv.x+float(i))*.5;vec4 bounce=texture2D(districtMap,uv);roomBounce=max(roomBounce,bounce.b*exp(-abs(vIslandSurface.y-bounce.a*300.)/5.));districtGlow=max(districtGlow,bounce.r*exp(-abs(vIslandSurface.y-bounce.g*300.)/14.));}}
+    totalEmissiveRadiance+=diffuseColor.rgb*(vec3(.40,.20,.075)*districtGlow+vec3(.26,.145,.063)*roomBounce)*districtNight*${architecture?'1.':'.30'};}`);
    if(architecture)shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
     // Fired terracotta has broad, restrained sun reflections; plaster stays matte.
-    float tileRoughness=mix(.54,.36,islandWetness)+(grain-.5)*.11*tileDetail;
+    float tileRoughness=mix(.49,.34,islandWetness)+(grain-.5)*.11*tileDetail;
     roughnessFactor=mix(roughnessFactor,tileRoughness,roof);
     ${classified?`if(vBuildingSurface==2.)roughnessFactor=.19;
     if(vBuildingSurface==3.)roughnessFactor=mix(.68,.50,islandWetness);
@@ -169,18 +201,19 @@ export class IslandSurface {
     #if NUM_DIR_LIGHTS > 0
      float sunlightBand=dot(normal,directionalLights[0].direction);
      float summerLight=(1.-districtNight)*(1.-islandWetness)*smoothstep(.32,1.6,directionalLights[0].color.r);
-     vec3 ink=diffuseColor.rgb;
-     float leaves=smoothstep(.01,.085,ink.g-max(ink.r,ink.b)*.89);
-     ink=mix(ink,ink*vec3(1.08,1.28,.90),leaves);
-     vec3 shade=mix(vec3(.31,.44,.66),vec3(.89,.96,1.),smoothstep(.04,.14,sunlightBand));
-     shade+=vec3(.47,.38,.21)*smoothstep(.54,.65,sunlightBand);
-     outgoingLight=mix(outgoingLight,ink*shade+totalEmissiveRadiance,.39*summerLight*(1.-metalnessFactor));
+     ${leafy?`// Broad forward transmission through thin sunlit leaves, limited to daylight.
+     float sunThrough=pow(max(0.,dot(-normalize(vViewPosition),directionalLights[0].direction)),4.);
+     float translucency=(.14+.86*sunThrough)*(.36+.64*crownLight)*smoothstep(-.14,.86,-sunlightBand);
+     outgoingLight+=diffuseColor.rgb*vec3(1.22,1.08,.47)*directionalLights[0].color*summerLight*translucency*.24;`:''}
+     // Warm sun-facing planes without filling occluded areas with flat albedo.
+     vec3 sunGrade=mix(vec3(.91,.96,1.04),vec3(1.065,1.025,.976),smoothstep(-.18,.72,sunlightBand));
+     outgoingLight*=mix(vec3(1.),sunGrade,summerLight*(1.-metalnessFactor));
     #endif
     #include <opaque_fragment>`);
    // An extra shallow veil gives distant headlands soft bases while ridges stay legible.
    shader.fragmentShader=shader.fragmentShader.replace('#include <fog_fragment>',`#include <fog_fragment>
     #ifdef USE_FOG
-     float marineDistance=length(cameraPosition.xz-vIslandSurface.xz);
+     float marineDistance=${vesselSurface?'length(vViewPosition)':'length(cameraPosition.xz-vIslandSurface.xz)'};
      float marineLayer=1.-smoothstep(12.,170.,vIslandSurface.y);
      float marineVeil=smoothstep(900.,4650.,marineDistance)*mix(.27,.15,districtNight)*marineLayer;
      gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,marineVeil);
@@ -194,10 +227,10 @@ export class IslandSurface {
     shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\n'+terrainScanRoughness);
    }
   };
-  material.customProgramCacheKey=()=> `island-scanned-v14-${previousKey}-${material.userData.terrainBiome??'asset'}-${Boolean(material.userData.architecture)}-${Boolean(material.userData.coastalRock)}-${Boolean(material.userData.architectureAO)}-${Boolean(material.userData.buildingSurface)}`;material.needsUpdate=true;
+  material.customProgramCacheKey=()=> `island-scanned-v16-${[material.userData.grove,material.userData.leafy,material.userData.trail,material.userData.hullPaint,material.userData.vesselSurface].map(flag=>flag?1:0).join('')}-${previousKey}-${material.userData.terrainBiome??'asset'}-${Boolean(material.userData.architecture)}-${Boolean(material.userData.coastalRock)}-${Boolean(material.userData.architectureAO)}-${Boolean(material.userData.buildingSurface)}`;material.needsUpdate=true;
  }});}
  setContactOccluders(plots:readonly HousePlot[]){this.contact.texture.dispose();this.contact=createSettlementOcclusion(plots);}
- setNightLightSources(sites:readonly {x:number;y:number;z:number}[]){this.district.texture.dispose();this.district=createSettlementLightMap(sites);}
+ setNightLightSources(sites:readonly {x:number;y:number;z:number}[],windows:readonly T.Vector3[]=[]){this.district.texture.dispose();this.district=createSettlementLightMap(sites,windows);}
  setNightness(value:number){this.night.value=T.MathUtils.clamp(value,0,1);}
  setWetness(value:number){this.wetness.value=T.MathUtils.clamp(value,0,1);}
  dispose(){this.contact.texture.dispose();this.scans.dispose();this.district.texture.dispose();this.texture.dispose();}

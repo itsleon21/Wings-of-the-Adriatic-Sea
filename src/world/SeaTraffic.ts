@@ -1,3 +1,5 @@
+import {islandDay} from './IslandDay.ts';
+import {flightLane} from './FlightLanes.ts';
 import {inRaceDeparture} from '../race/RaceManager.ts';
 import {clearShipPassage,prepareNightBerths,routeToNightBerth,wantsNightMooring} from './HarborNavigation.ts';
 import {waterfrontPoint,inTakeoffChannel} from './IslandDetails.ts';
@@ -12,13 +14,13 @@ type NightBerth=NonNullable<ReturnType<typeof routeToNightBerth>>;
 type NightVoyage=NightBerth&{progress:number};
 
 const townApproach=townPoint(town,town.x-70,town.z+town.rz*bayProfile(town).offset+235);
-export const bayShuttleEndpoints=[new T.Vector3(base.x-base.rz*bayProfile(base).offset-99,0,base.z-10),new T.Vector3(townApproach.x,0,townApproach.z)] as const;
+export const bayShuttleEndpoints=[new T.Vector3(base.x-base.rz*bayProfile(base).offset-159,0,base.z-210),new T.Vector3(townApproach.x+180,0,townApproach.z+190)] as const;
 /** Seeded personal tracks keep traffic inside the bay-to-bay corridor without a queue of identical lines. */
 export function bayShuttleCurve(seed:number){
  const rng=random(seed),[a,b]=bayShuttleEndpoints,forward=b.clone().sub(a),normal=new T.Vector3(-forward.z,0,forward.x).normalize();
  for(let attempt=0;attempt<40;attempt++){
   const start=a.clone().addScaledVector(normal,(rng()-.5)*15),end=b.clone().addScaledVector(normal,(rng()-.5)*20),c1=start.clone().addScaledVector(forward,.27+rng()*.10).addScaledVector(normal,(rng()-.5)*250),c2=end.clone().addScaledVector(forward,-.27-rng()*.10).addScaledVector(normal,(rng()-.5)*250),curve=new T.CubicBezierCurve3(start,c1,c2,end);
-  if(Array.from({length:81},(_,i)=>curve.getPoint(i/80)).every(p=>allLandforms.every(d=>[-24,24].every(dx=>[-24,24].every(dz=>terrainHeight(d,p.x+dx,p.z+dz)<-3)))))return curve;
+  if(Array.from({length:241},(_,i)=>curve.getPoint(i/240)).every(p=>!flightLane(p.x,p.z)&&allLandforms.every(d=>[-24,24].every(dx=>[-24,24].every(dz=>terrainHeight(d,p.x+dx,p.z+dz)<-3)))))return curve;
  }
  throw Error('No safe varied bay shuttle track');
 }
@@ -36,7 +38,7 @@ export function roamingSeaCurve(seed:number){
 export function inBayShuttleLane(x:number,z:number){const [a,b]=bayShuttleEndpoints,dx=b.x-a.x,dz=b.z-a.z,t=T.MathUtils.clamp(((x-a.x)*dx+(z-a.z)*dz)/(dx*dx+dz*dz),0,1);return Math.hypot(x-a.x-t*dx,z-a.z-t*dz)<72;}
 /** Offshore service routes exclude the secret cove, reefs and the base takeoff lane. */
 export function trafficWater(x:number,z:number){
- if(Math.abs(x)>5900||Math.abs(z)>5900)return false;
+ if(flightLane(x,z)||Math.abs(x)>5900||Math.abs(z)>5900)return false;
  if(inBayShuttleLane(x,z))return allLandforms.every(d=>[-24,24].every(dx=>[-24,24].every(dz=>terrainHeight(d,x+dx,z+dz)<-3)));
  if(Math.abs(x-harborRunway.x)<280&&z>harborRunway.z-180&&z<harborRunway.z+1700)return false;
  return allLandforms.every(d=>d.id===northCoast.id
@@ -49,7 +51,7 @@ function trafficIslandClearance(d:(typeof islands)[number],x:number,z:number){
 }
 function route(a:T.Vector3,b:T.Vector3){
  const key=(x:number,z:number)=>z*size+x,cell=(p:T.Vector3)=>[Math.round((p.x-origin)/step),Math.round((p.z-origin)/step)],start=cell(a),end=cell(b),from=new Int32Array(size*size).fill(-1),queue=[key(start[0],start[1])],goal=key(end[0],end[1]);from[queue[0]]=queue[0];
- for(let i=0;i<queue.length&&from[goal]<0;i++){const id=queue[i],x=id%size,z=Math.floor(id/size);for(const [dx,dz] of[[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]]){const nx=x+dx,nz=z+dz,n=key(nx,nz);if(nx<0||nz<0||nx>=size||nz>=size||from[n]>=0||!trafficWater(origin+nx*step,origin+nz*step))continue;if(dx&&dz&&(!trafficWater(origin+x*step,origin+nz*step)||!trafficWater(origin+nx*step,origin+z*step)))continue;from[n]=id;queue.push(n);}}
+ for(let i=0;i<queue.length&&from[goal]<0;i++){const id=queue[i],x=id%size,z=Math.floor(id/size);for(const [dx,dz] of[[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]]){const nx=x+dx,nz=z+dz,n=key(nx,nz);if(nx<0||nz<0||nx>=size||nz>=size||from[n]>=0||!trafficWater(origin+nx*step,origin+nz*step)||[.25,.5,.75].some(t=>flightLane(origin+(x+t*dx)*step,origin+(z+t*dz)*step)))continue;if(dx&&dz&&(!trafficWater(origin+x*step,origin+nz*step)||!trafficWater(origin+nx*step,origin+z*step)))continue;from[n]=id;queue.push(n);}}
  if(from[goal]<0)throw Error('Missing safe sea traffic route');const points:T.Vector3[]=[];let id=goal;while(true){points.push(new T.Vector3(origin+(id%size)*step,0,origin+Math.floor(id/size)*step));if(from[id]===id)break;id=from[id];}points.reverse();return new T.CatmullRomCurve3(points,false,'centripetal');
 }
 export function vesselIslandScale(from:string,to:string){
@@ -72,7 +74,7 @@ export function buildTrafficRoutes(){
 }
 let cachedAnchorages:{island:string;x:number;z:number;heading:number}[]|undefined;
 export function harborVesselSites(){if(cachedAnchorages)return cachedAnchorages;const sites:{island:string;x:number;z:number;heading:number}[]=[];for(const d of islands.filter(d=>d.id==='harbor'||d.id==='town')){const chosen:typeof sites=[];for(let i=0;i<320&&chosen.length<3;i++){const a=-3.0+(i%80)/80*2.85,p=waterfrontPoint(d,a,-65-Math.floor(i/80)*30);
- if(inTakeoffChannel(d,p.x,p.z,45)||mooringSites.some(m=>Math.hypot(m.berth.x-p.x,m.berth.z-p.z)<90)||chosen.some(s=>Math.hypot(s.x-p.x,s.z-p.z)<85))continue;
+ if(flightLane(p.x,p.z)||inTakeoffChannel(d,p.x,p.z,45)||mooringSites.some(m=>Math.hypot(m.berth.x-p.x,m.berth.z-p.z)<90)||chosen.some(s=>Math.hypot(s.x-p.x,s.z-p.z)<85))continue;
  if(![-25,0,25].every(dx=>[-25,0,25].every(dz=>terrainHeight(d,p.x+dx,p.z+dz)<-2)))continue;
  chosen.push({island:d.id,x:p.x,z:p.z,heading:Math.atan2(-p.nx,-p.nz)});
  }if(chosen.length!==3)throw new Error('Insufficient safe harbour anchorages: '+d.id);sites.push(...chosen);}return cachedAnchorages=sites;}
@@ -82,7 +84,7 @@ export function localTrafficRoutes(){return mooringSites.map((site,index)=>{
  for(const lateral of [150,220,300,400,550])for(const side of [-1,1])for(const outward of [100,200,350,500]){
   const point=(t:number)=>new T.Vector3(site.x+site.dz*lateral*side+site.dx*(outward+t*260),0,site.z-site.dx*lateral*side+site.dz*(outward+t*260));
   const samples=Array.from({length:25},(_,i)=>point(i/24));
-  if(samples.every(p=>Math.abs(p.x)<5900&&Math.abs(p.z)<5900&&allLandforms.every(d=>terrainHeight(d,p.x,p.z)<-3&&!inTakeoffChannel(d,p.x,p.z,65))&&mooringSites.every(m=>{const dx=p.x-m.berth.x,dz=p.z-m.berth.z;return Math.hypot(dx,dz)>130&&!(Math.abs(dx*m.dz-dz*m.dx)<110&&dx*m.dx+dz*m.dz>-80&&dx*m.dx+dz*m.dz<600);})))return{island:site.id,curve:new T.LineCurve3(point(0),point(1)),phase:(index*.381)%1};
+  if(samples.every(p=>!flightLane(p.x,p.z)&&Math.abs(p.x)<5900&&Math.abs(p.z)<5900&&allLandforms.every(d=>terrainHeight(d,p.x,p.z)<-3&&!inTakeoffChannel(d,p.x,p.z,65))&&mooringSites.every(m=>{const dx=p.x-m.berth.x,dz=p.z-m.berth.z;return Math.hypot(dx,dz)>130&&!(Math.abs(dx*m.dz-dz*m.dx)<110&&dx*m.dx+dz*m.dz>-80&&dx*m.dx+dz*m.dz<600);})))return{island:site.id,curve:new T.LineCurve3(point(0),point(1)),phase:(index*.381)%1};
  }
  throw new Error('No clear harbour service lane: '+site.id);
 });}
@@ -104,6 +106,9 @@ function passageFraction(t:number,ramp:number){
  return t<.5?eased:1-eased;
 }
 export class SeaTraffic{
+ bands:readonly import('../rendering/WeatherConfig.ts').RainCell[]=[];
+ front?:import('../rendering/WeatherConfig.ts').RainCell;
+ private shelter=new WeakSet<T.Object3D>();
  readonly root=new T.Group();readonly routes=buildTrafficRoutes();readonly bounds:T.Box3[]=[];private vessels:{root:T.Group;route:number;path:T.Curve<T.Vector3>;offset:number;speed:number;length:number;lane:number;sailing:boolean;wait:number;yielding?:boolean}[]=[];private anchored:{root:T.Group;x:number;z:number;heading:number;bounds:T.Box3}[]=[];private local:{root:T.Group;curve:T.LineCurve3;phase:number;bounds:T.Box3;wait:number}[]=[];private hour=12;private previousTime=0;private initialized=false;private lamps=new T.MeshBasicMaterial({color:0xffd18a,toneMapped:false});
  private readonly racing:boolean;
  private reservedBerths:readonly T.Vector3[]=[];
@@ -112,7 +117,7 @@ export class SeaTraffic{
 
  constructor(racing=false){prepareNightBerths();this.racing=racing;this.root.name='Inter-island ferries / secret cove excluded';
   this.routes.forEach((r,index)=>{for(let n=0;n<r.count;n++){const roam=r.direct?n>=7:n>=Math.ceil(r.count/2),path=roam?roamingSeaCurve(371+index*313+n*73):r.direct?bayShuttleCurve(417+n*113):r.curve;if(racing&&crossesStartingLane(path))continue;const kind=n===0?'ferry':n%2?'fishing':'sailing',g=buildVessel(kind,index*7+n,this.lamps);g.name=`${r.from} ↔ ${r.to} / ${kind}`;g.userData.route=[r.from,r.to];g.userData.roaming=roam;if(r.direct)g.userData.track=path;g.scale.setScalar((kind==='ferry'?1.55:kind==='fishing'?1.45:1.65)*vesselIslandScale(r.from,r.to));this.root.add(g);this.vessels.push({root:g,route:index,path,offset:((Math.sin(index*81.3+n*37.1)*43758.5)%1+1)%1,speed:(kind==='sailing'?2.6:kind==='fishing'?3.5:5.0)*Math.sqrt(g.scale.x)*(.86+random(729+n*17+index*131)()*.28),length:path.getLength(),lane:r.direct?25:26+random(981+index*73+n*11)()*44,sailing:kind==='sailing',wait:0});this.bounds.push(new T.Box3());}});
-  for(const [i,site] of harborVesselSites().entries()){if(racing&&inRaceDeparture(site.x,site.z,40))continue;const boat=buildVessel(i%3===2?'sailing':'fishing',31+i,this.lamps);boat.name=site.island+' / inner bay moored vessel';boat.userData.harbor=site.island;boat.scale.setScalar(i%3===2?.85:1);const bounds=new T.Box3();this.anchored.push({root:boat,...site,bounds});this.root.add(boat);this.bounds.push(bounds);}for(const [i,r] of localTrafficRoutes().entries()){if(racing&&crossesStartingLane(r.curve))continue;const boat=buildVessel(i%2?'fishing':'sailing',73+i,this.lamps);boat.scale.setScalar(.75*vesselIslandScale(r.island,r.island));boat.name=r.island+' / harbour arrival and departure';boat.userData.localHarbor=r.island;const bounds=new T.Box3();this.local.push({root:boat,...r,bounds,wait:0});this.root.add(boat);this.bounds.push(bounds);}this.root.children.forEach(boat=>boat.scale.multiplyScalar(1.05*(boat.userData.route?offshoreVesselScale:docksideVesselScale)));this.update(0,()=>({height:0,dx:0,dz:0}));this.initialized=false;
+  for(const [i,site] of harborVesselSites().entries()){if(racing&&inRaceDeparture(site.x,site.z,40))continue;const boat=buildVessel(i%3===2?'sailing':'fishing',31+i,this.lamps);boat.name=site.island+' / inner bay moored vessel';boat.userData.harbor=site.island;boat.scale.setScalar(i%3===2?.85:1);const bounds=new T.Box3();this.anchored.push({root:boat,...site,bounds});this.root.add(boat);this.bounds.push(bounds);}for(const [i,r] of localTrafficRoutes().entries()){if(racing&&crossesStartingLane(r.curve))continue;const boat=buildVessel(i%2?'fishing':'sailing',73+i,this.lamps);boat.scale.setScalar(.75*vesselIslandScale(r.island,r.island));boat.name=r.island+' / harbour arrival and departure';boat.userData.localHarbor=r.island;boat.userData.shift=i%2?'fishing':'leisure';const bounds=new T.Box3();this.local.push({root:boat,...r,bounds,wait:0});this.root.add(boat);this.bounds.push(bounds);}this.root.children.forEach(boat=>boat.scale.multiplyScalar(1.05*(boat.userData.route?offshoreVesselScale:docksideVesselScale)));this.update(0,()=>({height:0,dx:0,dz:0}));this.initialized=false;
  }
 
  addRaceSpectators(islandsOnCourse:readonly IslandDefinition[]){
@@ -126,7 +131,7 @@ export class SeaTraffic{
     const point=new T.Vector3(island.x+Math.cos(angle)*(rx+spacing),0,island.z+Math.sin(angle)*(rz+spacing));
     if(Math.max(Math.abs(point.x),Math.abs(point.z))>5750)continue;
     if(island.id==='harbor'&&Math.abs(point.z-island.z)<160&&point.x<island.x)continue;
-    if(inRaceDeparture(point.x,point.z,45)||inBayShuttleLane(point.x,point.z)||allLandforms.some(d=>inTakeoffChannel(d,point.x,point.z,110)))continue;
+    if(flightLane(point.x,point.z)||inRaceDeparture(point.x,point.z,45)||inBayShuttleLane(point.x,point.z)||allLandforms.some(d=>inTakeoffChannel(d,point.x,point.z,110)))continue;
     if(allLandforms.some(d=>[-40,0,40].some(dx=>[-40,0,40].some(dz=>terrainHeight(d,point.x+dx,point.z+dz)>-5))))continue;
     if(mooringSites.some(m=>Math.hypot(point.x-m.berth.x,point.z-m.berth.z)<205))continue;
     if(localLanes.some(lane=>new T.Line3(lane.curve.v1,lane.curve.v2).closestPointToPoint(point,true,new T.Vector3()).distanceTo(point)<80))continue;
@@ -151,7 +156,12 @@ export class SeaTraffic{
  buildOffshoreFishingBoat(){return buildVessel('fishing',2,this.lamps,true);}
  /** Return from the actual daytime position and resume the same route at departure. */
  nightPosition(root:T.Object3D,dt:number,speed:number,settled=false){
-  const night=wantsNightMooring(this.hour);
+  const shelter=this.shelter.has(root);
+  const nearby=(f:NonNullable<typeof this.front>)=>f.strength>(shelter?.28:.56)&&
+   Math.hypot(root.position.x-f.x,root.position.z-f.z)<f.radius*(shelter?1.24:.94);
+  if(this.front&&nearby(this.front)||this.bands.some(nearby))this.shelter.add(root);
+  else this.shelter.delete(root);
+  const night=wantsNightMooring(this.hour)||this.shelter.has(root);
   let voyage=this.overnight.get(root);
   if(night&&!voyage){
    const occupied=[...this.reservedBerths,...this.anchored.filter(boat=>!boat.root.userData.spectatorIsland).map(boat=>new T.Vector3(boat.x,0,boat.z)),
@@ -160,7 +170,7 @@ export class SeaTraffic{
    const approaches=Array.from(this.overnight.values(),berth=>berth.path.curves as T.LineCurve3[]).flat();
    const segment=new T.Line3(),nearest=new T.Vector3();
    const berth=routeToNightBerth(root.position,occupied,p=>{
-    if(this.racing&&inRaceDeparture(p.x,p.z,35))return false;
+    if(flightLane(p.x,p.z)||this.racing&&inRaceDeparture(p.x,p.z,35))return false;
     return approaches.every(({v1,v2})=>{
      if(Math.max(v1.x,v2.x)<p.x-53||Math.min(v1.x,v2.x)>p.x+53||
         Math.max(v1.z,v2.z)<p.z-53||Math.min(v1.z,v2.z)>p.z+53)return true;
@@ -241,6 +251,7 @@ export class SeaTraffic{
   if(this.initialized&&dt===0)return;
   this.previousTime=time;
   const turnTime=this.initialized?dt:undefined;
+  const day=islandDay(this.hour);
   this.vessels.forEach((v,i)=>{
    const curve=v.path,duration=v.length/v.speed,cycle=duration*2+60;
    const start=v.root.position.clone().setY(0);
@@ -258,7 +269,7 @@ export class SeaTraffic{
     return;
    }
    const clearOfFleet=(p:T.Vector3,spawn=false)=>{
-    if(this.racing&&inRaceDeparture(p.x,p.z,35))return false;
+    if(flightLane(p.x,p.z)||this.racing&&inRaceDeparture(p.x,p.z,35))return false;
     const close=(q:T.Vector3,r:number)=>Math.hypot(p.x-q.x,p.z-q.z)<r;
     return !this.vessels.some((other,j)=>j!==i&&(!spawn||j<i)&&close(other.root.position,45))
      &&!this.anchored.some(other=>close(other.root.position,40))
@@ -312,6 +323,11 @@ export class SeaTraffic{
   for(const v of this.local){
    const overnight=this.nightPosition(v.root,dt,4,!this.initialized);
    if(overnight)v.wait+=dt;
+   else if(this.initialized){
+    // Integrate the local run clock. A clock preset must never relocate a hull.
+    const activity=v.root.userData.shift==='fishing'?day.fishing:day.leisure;
+    v.wait+=dt*(1-activity);
+   }
    const length=v.curve.getLength(),harborSpeed=1.85*Math.sqrt(v.root.scale.x),cycle=2*length/harborSpeed+12;
    const phase=(((time-v.wait+v.phase*cycle)%cycle)+cycle)%cycle;
    const travel=length/harborSpeed;

@@ -13,10 +13,11 @@ test('terrain overlays stay above the actual rendered triangles across grid diag
  assert.ok(positions.length>100);
  for(let i=0;i<positions.length;i+=9){let x=0,y=0,z=0;for(let j=0;j<9;j+=3){x+=positions[i+j]/3;y+=positions[i+j+1]/3;z+=positions[i+j+2]/3;}assert.ok(Math.abs(y-terrainSurfaceHeight(d,x,z)-.12)<.0001);}
 });
-test('reference cove has a sheltered lagoon, beach, rising upland and open eastern outlet',()=>{
+test('reference cove has a sheltered lagoon, beach, rising upland and closed ridge and navigable cave',()=>{
  const d=islands[3],h=(x:number,z:number)=>{const p=covePoint(d,d.x+x,d.z+z);return terrainHeight(d,p.x,p.z);};assert.equal(d.rx*2,800);assert.equal(d.rz*2,600);
  assert.ok(h(0,25)<-5);
- assert.ok(h(35,245)<0);
+ for(let x=-50;x<=120;x+=5)assert.ok(h(x,225)>5);
+ for(let x=40;x<=450;x+=3)for(let z=-77;z<=-33;z+=3)assert.ok(h(x,z)<-5);
  assert.ok(h(0,-210)>60);
  let beach=0;for(let z=-170;z<-90;z++)if(h(0,z)>0&&h(0,z)<8)beach++;
  assert.ok(beach>=15);

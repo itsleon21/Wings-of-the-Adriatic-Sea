@@ -2,12 +2,13 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import * as T from 'three';
+import {getAircraft} from '../src/aircraft/AircraftCatalog.ts';
 const file=readFileSync(new URL('../public/models/aircraft.glb',import.meta.url));
 const jsonLength=file.readUInt32LE(12),gltf=JSON.parse(file.toString('utf8',20,20+jsonLength)),binaryStart=28+jsonLength;
 const body=gltf.nodes.find((node:{name:string})=>node.name==='AircraftBody');
 const engine=gltf.nodes.find((node:{name:string})=>node.name==='EngineAssembly');
 const primitives=[...gltf.meshes[body.mesh].primitives,...gltf.meshes[engine.mesh].primitives];
-test('reference proportions retain a long enclosed nacelle and a slender level-deck hull',()=>{
+test('reference proportions retain a long enclosed nacelle and a stepped hull with a raised turtledeck',()=>{
  let min=Infinity,max=-Infinity;
  for(const p of primitives){const a=gltf.accessors[p.attributes.POSITION];min=Math.min(min,a.min[0]);max=Math.max(max,a.max[0]);}
  assert.ok(max-min>11.8&&max-min<12.2,'wing span remains approximately 12 meters');
@@ -16,7 +17,7 @@ test('reference proportions retain a long enclosed nacelle and a slender level-d
  const wing=primitives.find((p:{material:number})=>gltf.materials[p.material].name==='Wing lacquer');const wingBounds=gltf.accessors[wing.attributes.POSITION];assert.ok(bounds.min[1]>wingBounds.max[1],'cowling clears the upper wing surface');
  const prop=gltf.nodes.find((node:{name:string})=>node.name==='PropellerPivot');assert.ok(prop.translation[2]<wingBounds.min[2]-.25,'propeller sweep sits ahead of the wing leading edge');
  const hull=primitives.find((p:{material:number})=>gltf.materials[p.material].name==='Hull lacquer');const hullBounds=gltf.accessors[hull.attributes.POSITION];const length=hullBounds.max[2]-hullBounds.min[2],height=hullBounds.max[1]-hullBounds.min[1];assert.ok(length>8.4&&length<8.6,'the body is approximately 8.5 meters long');assert.ok(height/length>.12&&height/length<.17,'the hull stays slender in side view');
- const wingGap=wingBounds.max[1]-hullBounds.max[1],engineGap=bounds.min[1]-wingBounds.max[1];assert.ok(wingGap>1.05&&wingGap<1.35,'the raised wing leaves a cockpit sight corridor above the bow');assert.ok(engineGap>.02&&engineGap<.2,'the engine uses short supports above the wing');
+ const engineGap=bounds.min[1]-wingBounds.max[1];assert.ok(engineGap>.02&&engineGap<.2,'the engine uses short supports above the wing');
  const floats=primitives.find((p:{material:number})=>gltf.materials[p.material].name==='Float lacquer');const floatBounds=gltf.accessors[floats.attributes.POSITION];assert.ok(floatBounds.min[1]>hullBounds.min[1]+.2,'wing floats sit above the central boat keel');
 });
 function decodedMeshes(source=primitives){
@@ -32,6 +33,20 @@ function decodedMeshes(source=primitives){
  return meshes;
 }
 function dispose(meshes:T.Mesh[]){for(const mesh of meshes){mesh.geometry.dispose();(mesh.material as T.Material).dispose();}}
+test('Redwing bow clears the pilot sight line and the step sits beneath the cockpit',()=>{
+ const meshes=decodedMeshes();
+ const eye=new T.Vector3().fromArray(getAircraft('redwing').cockpitEye);
+ for(const pitch of [-.06,0,.06]){
+  const ray=new T.Raycaster(eye,new T.Vector3(0,pitch,-1).normalize(),0,6);
+  assert.equal(ray.intersectObjects(meshes).length,0,'unobstructed central view under the wing');
+ }
+ const shell=meshes[primitives.findIndex((p:{material:number})=>gltf.materials[p.material].name==='Hull lacquer')];
+ const bottom=(z:number)=>new T.Raycaster(new T.Vector3(0,-2,z),new T.Vector3(0,1,0)).intersectObject(shell)[0].point.y;
+ assert.ok(bottom(.67)-bottom(.58)>.24,'planing step has a distinct riser');
+ assert.ok(bottom(-4.1)>bottom(-2.9)+.22,'forefoot curves up to the stem');
+ assert.ok(bottom(3.98)>0,'tail clears the wake');
+ dispose(meshes);
+});
 test('cockpit has a recessed floor and retains an intact outer hull',()=>{
  const meshes=decodedMeshes();
  const down=new T.Raycaster(new T.Vector3(.28,2,.75),new T.Vector3(0,-1,0),0,5).intersectObjects(meshes);

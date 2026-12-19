@@ -1,5 +1,5 @@
 import {deckGeometry,pierDeckMaterial,pierHardware} from './PierFinish.ts';
-import {harborPoint,townPoint,townDirection,townYaw} from './WorldConfig.ts';
+import {harborPoint,townPoint,townDirection,townYaw,covePoint} from './WorldConfig.ts';
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {allLandforms,islands,hotelPoint,hotelScale,hotelWidthScale,terrainHeight,bayProfile} from './WorldConfig.ts';
@@ -22,14 +22,18 @@ export function findMooring(d:IslandDefinition):MooringSite{
   return {id:d.id,name:'军港岛旧军港',shoreX,shoreZ,x:shoreX,z,dx:0,dz:1,length,
    berth:new T.Vector3(shoreX+24,0,z+16),heading:Math.PI};
  }
- if(!d.canonical&&d.id==='cove'){
-  const angle=148*Math.PI/180,radius=348;
-  const dx=Math.sin(angle),dz=Math.cos(angle),shoreX=d.x+dx*radius,shoreZ=d.z+dz*radius;
-  const length=65,x=shoreX+length*dx,z=shoreZ+length*dz;
-  return{id:d.id,name:d.name+'栈桥',shoreX,shoreZ,x,z,dx,dz,length,
-   berth:new T.Vector3(x-8*dx+24*dz,0,z-8*dz-24*dx),heading:Math.atan2(-dx,-dz)};
+ if(d.id==='cove'){
+  const localX=d.x-55;
+  let localZ=d.z-100;
+  while(localZ>d.z-d.rz && terrainHeight({...d,canonical:true},localX,localZ)<2) localZ--;
+  const length=65;
+  const point=(z:number)=>d.canonical?{x:localX,z}:covePoint(d,localX,z);
+  const shore=point(localZ),tip=point(localZ+length);
+  const dx=(tip.x-shore.x)/length,dz=(tip.z-shore.z)/length;
+  return{id:d.id,name:d.name+'栈桥',...tip,shoreX:shore.x,shoreZ:shore.z,dx,dz,length,
+   berth:new T.Vector3(tip.x-8*dx+24*dz,0,tip.z-8*dz-24*dx),heading:Math.atan2(-dx,-dz)};
  }
- const bay=d.id==='harbor'||d.id==='town'||d.id==='cove',cx=d.x,cz=d.z+(d.id==='cove'?25:bay?d.rz*bayProfile(d).offset:0);
+ const bay=d.id==='harbor'||d.id==='town',cx=d.x,cz=d.z+(bay?d.rz*bayProfile(d).offset:0);
  for(let attempt=0;attempt<64;attempt++){
   const a=bay?-2.6+attempt/64*1.9:d.id==='coral'?-2.12+attempt/64*.95:Math.PI*.25+attempt/64*Math.PI*2,dx=Math.cos(a),dz=Math.sin(a);let r=bay?20:Math.max(d.rx,d.rz)*1.35,land=bay?0:1;
   for(let j=0;j<600;j++,r+=bay?1.5:-1.5){const h=terrainHeight(d,cx+dx*r,cz+dz*r);if((bay&&h>1.8)||(!bay&&h>1.8)){land=r;break;}}

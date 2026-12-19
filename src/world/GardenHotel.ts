@@ -12,6 +12,17 @@ import {hotelIsland,hotelScale,hotelWidthScale,hotelArchitectureWidth,hotelEleva
 export class GardenHotel{
  readonly mooredAircraft=new AircraftModel('m5');
  private nightBoats=new T.Group();
+ private fineGarden:T.Mesh[]=[];
+ private distantGarden=new T.Group();
+ setDetail(close:boolean){
+  this.distantGarden.visible=!close;
+  for(const mesh of this.fineGarden)mesh.visible=close;
+ }
+ updateView(eye:T.Vector3,projectionScale:number){
+  const radius=Math.max(1,projectionScale)*(this.distantGarden.visible?1450:1700);
+  const close=eye.distanceToSquared(this.root.position)<radius*radius;
+  if(close===this.distantGarden.visible)this.setDetail(close);
+ }
  get activeVisitorBerths(){
   return this.nightBoats.visible?this.nightBoats.children.filter(boat=>boat.visible).map(boat=>boat.getWorldPosition(new T.Vector3())):[];
  }
@@ -111,7 +122,7 @@ export class GardenHotel{
   }
   this.nightBoats.name='Hotel / night visitors at both jetties';
   const berthLights=new T.MeshBasicMaterial({color:0xffd095,toneMapped:false});
-  for(const [i,slot] of [[-132,260,0],[-132,236,0],[216,-4,Math.PI/2],[161,1,Math.PI/2],[-196,247,.3],[-245,187,-.35],[288,-75,1.23],[310,19,1.72]].entries()){
+  for(const [i,slot] of [[-170,203,0],[-170,172,0],[216,-4,Math.PI/2],[161,1,Math.PI/2],[-290,216,.3],[-245,187,-.35],[288,-75,1.23],[310,19,1.72]].entries()){
    const boat=buildHarborBoat(i+1);
    boat.name='Hotel / night jetty berth '+(i+1);
    boat.scale.setScalar(1.3*docksideVesselScale);boat.position.set(slot[0]*hotelWidthScale,0,slot[1]);boat.rotation.y=slot[2];
@@ -414,7 +425,37 @@ export class GardenHotel{
   box(wood,-46,29.3,184,4.3,4.2,.3);box(trim,-46,29.3,184.2,3.8,3.7,.12);
   // Cream oval hotel plaque on the sea wall; no reference imagery is embedded in the asset.
   const oval=new T.CircleGeometry(1,40);oval.scale(15,6,1);add(oval,trim,32,18,191.1);
-  for(const [material,parts]of batches){const geometry=mergeGeometries(parts,false)!;parts.forEach(g=>g.dispose());const mesh=new T.Mesh(geometry,material);mesh.castShadow=!flowers.includes(material as T.MeshStandardMaterial);mesh.receiveShadow=true;this.root.add(mesh);}
+  // Keep the skyline at long range without drawing thousands of flowers
+  // and cypress sprays smaller than a pixel. Reuse the actual crown bounds.
+  const proxyPositions:number[]=[],proxyTints:number[]=[];
+  const shell=new T.IcosahedronGeometry(1,0),vertex=shell.attributes.position;
+  const centre=new T.Vector3(),extent=new T.Vector3();
+  for(const [material,parts]of batches){
+   const m=material as T.MeshStandardMaterial,petals=flowers.includes(m);
+   const greenery=foliage.includes(m);
+   if(greenery)for(const part of parts){
+    part.computeBoundingBox();part.boundingBox!.getCenter(centre);part.boundingBox!.getSize(extent);
+    if(Math.max(extent.x,extent.y,extent.z)<4.4)continue;
+    extent.multiplyScalar(.57);
+    for(let i=0;i<vertex.count;i++){
+     const y=vertex.getY(i);
+     proxyPositions.push(centre.x+vertex.getX(i)*extent.x,centre.y+y*extent.y,centre.z+vertex.getZ(i)*extent.z);
+     const shade=.93+.17*y;
+     proxyTints.push(m.color.r*shade,m.color.g*shade,m.color.b*shade);
+    }
+   }
+   const geometry=mergeGeometries(parts,false)!;parts.forEach(g=>g.dispose());
+   const mesh=new T.Mesh(geometry,material);mesh.castShadow=!petals;mesh.receiveShadow=true;
+   this.root.add(mesh);
+   if(greenery||petals)this.fineGarden.push(mesh);
+  }
+  shell.dispose();
+  const silhouette=new T.BufferGeometry();
+  silhouette.setAttribute('position',new T.Float32BufferAttribute(proxyPositions,3));
+  silhouette.setAttribute('color',new T.Float32BufferAttribute(proxyTints,3));silhouette.computeVertexNormals();
+  const crown=new T.Mesh(silhouette,new T.MeshStandardMaterial({vertexColors:true,roughness:1}));
+  this.distantGarden.name='Hotel / distant canopy';this.distantGarden.add(crown);
+  this.root.add(this.distantGarden);this.setDetail(true);
   if(typeof document!=='undefined'){
    const cafe=document.createElement('canvas');cafe.width=384;cafe.height=320;const cc=cafe.getContext('2d')!;cc.fillStyle='#eee3c8';cc.fillRect(0,0,384,320);cc.fillStyle='#46564c';cc.textAlign='center';cc.font='italic 46px Georgia';cc.fillText('Caffè',192,110);cc.fillText('Adriano',192,173);cc.font='23px Georgia';cc.fillText('espresso · limonata',192,246);const cafeTexture=new T.CanvasTexture(cafe);cafeTexture.colorSpace=T.SRGBColorSpace;const cafeSign=new T.Mesh(new T.PlaneGeometry(3.65*hotelWidthScale,3.55*.90),new T.MeshStandardMaterial({map:cafeTexture,roughness:.85}));cafeSign.name='Hotel / Caffè Adriano terrace menu';cafeSign.position.set(-46*hotelWidthScale,hotelElevation(29.3),184.31);this.root.add(cafeSign);
    const canvas=document.createElement('canvas');canvas.width=512;canvas.height=192;const ctx=canvas.getContext('2d')!;ctx.clearRect(0,0,512,192);ctx.fillStyle='#594732';ctx.font='italic 58px Georgia';ctx.textAlign='center';ctx.fillText('Hotel',256,79);ctx.fillText('Adriano',256,141);const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;const sign=new T.Mesh(new T.PlaneGeometry(28*hotelWidthScale,hotelElevation(23.25)-hotelElevation(12.75)),new T.MeshStandardMaterial({map:texture,transparent:true,depthWrite:false,roughness:.85}));sign.position.set(32*hotelWidthScale,hotelElevation(18),191.16);this.root.add(sign);

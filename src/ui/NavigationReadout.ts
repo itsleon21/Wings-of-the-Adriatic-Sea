@@ -8,7 +8,7 @@ export function compassMarks(){return Array.from({length:217},(_,i)=>{const degr
 export interface NavigationTarget {
  name:string;
  position:{x:number;y:number;z:number};
- kind:'mission'|'race'|'commission';
+ kind:'mission'|'race'|'commission'|'photo'|'custom';
 }
 /** Shortest signed angle; north crossings and repeated full rolls cannot flip the bearing. */
 export function targetBearing(heading:number,x:number,z:number,target:NavigationTarget,halfWidth:number){

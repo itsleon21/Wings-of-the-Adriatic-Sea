@@ -56,6 +56,35 @@ export function windmillArchitecture(family:number,seed:number,windAngle=0){
   for(let j=0;j<12;j++){const t=j/12;cyl(0,.34+t*(height-.34),0,.35-t*.17,.35-t*.17,.012,8,j%3?0x9a8866:0xb3a17c);}
   const cap=new T.SphereGeometry(1,16,8,0,Math.PI*2,0,Math.PI/2);cap.scale(.25,.21,.29).rotateY(windAngle);add(cap,roof,0,height,0);windows();stairs(.33,-.60,-.32);
  }
+ // The service face remains visible on the inland approach.
+ if(f===1||f===3){
+  const rear=f===1?-.245:-.265;
+  for(const side of [-1,1]){
+   box(side*.125,.91,rear,.14,.195,.034,trim);
+   box(side*.125,.91,rear-.02,.105,.154,.014,0x283c42);
+   beam(new T.Vector3(side*.25,.56,rear),new T.Vector3(0,.79,rear),.024,0x453429);
+   for(const z of [-.12,.08]){
+    box(side*(f===1?.275:.27),.91,z,.03,.17,.115,trim);
+    box(side*(f===1?.292:.287),.91,z,.012,.14,.085,0x263737);
+   }
+  }
+  box(0,1.07,rear-.02,.56,.04,.08,roof);
+ }else{
+  for(const y of [.57,.92]){
+   const r=f===0?(.32-(y-.45)/(height-.45)*.13)*.924:f===5?(.35-(y-.32)/(height-.32)*.17)*.924:f===2?.32-.065*y/height:.34-.11*y/height;
+   for(const a of [Math.PI,Math.PI/2,-Math.PI/2]){
+    const panel=(w:number,h:number,depth:number,project:number,color:number)=>
+     add(new T.BoxGeometry(w,h,depth).translate(0,y,r+project).rotateY(a),color);
+    panel(.106,.175,.044,0,trim);
+    panel(.075,.136,.014,.026,0x283738);
+   }
+  }
+  if(f===2||f===4){
+   cyl(0,height-.035,0,.277,.28,.056,24,0x775741);
+   box(0,.15,-.315,.145,.30,.07,0x604533);
+   box(0,.31,-.35,.20,.036,.12,stone);
+  }
+ }
  // The windshaft is attached to the cap; the rotating sails share this exact axis.
  const shaft=new T.CylinderGeometry(.034,.045,.48,10);shaft.rotateX(Math.PI/2).translate(0,0,.20).rotateY(windAngle);add(shaft,0x796449,0,hubY,0);
  box(0,.15,.34,.14,.30,.024,0x6f5b40);box(0,.012,.40,.23,.025,.14,stone);

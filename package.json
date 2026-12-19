@@ -1,6 +1,6 @@
 {
   "name": "adriatic-eagle",
-  "version": "0.30.12",
+  "version": "0.36.0",
   "private": true,
   "type": "module",
   "scripts": {

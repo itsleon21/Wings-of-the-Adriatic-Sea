@@ -6,6 +6,7 @@ import {appendSurfacePolygon} from './TerrainSurface.ts';
 import {windmillWindowPanes} from './WindmillArchitecture.ts';
 /** Selectively lit windows, batched street fixtures and terrain-conforming warm light pools. */
 export class SettlementLights{
+ readonly windowSites:T.Vector3[]=[];
  readonly root=new T.Group();private glow=new T.MeshBasicMaterial({color:0xffcd79,toneMapped:false});private panes=new T.MeshBasicMaterial({color:0xffffff,toneMapped:false});private pools=new T.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:0,depthWrite:false,blending:T.AdditiveBlending});private active=[false,false];private selected=[-1,-1];private attenuation=[0,0];private lights=[0,1].map(()=>new T.PointLight(0xffc17d,0,92,2));private sites:T.Vector3[]=[];private strength=0;
  constructor(d:IslandDefinition,layout:SettlementLayout){
   this.root.name=`${d.id} / night windows and street lighting`;const tints:T.Color[]=[],matrices:T.Matrix4[]=[],o=new T.Object3D(),rng=random(d.seed+1940);
@@ -17,7 +18,7 @@ export class SettlementLights{
     p.kind==='HouseVilla'?[{xs:[-.28,.28],ys:[-.22,.16],z:.389,w:.17,h:.21}]:p.kind==='HouseGranary'?[{xs:[-.30,.30],ys:[.20],z:.49,w:.15,h:.19}]:
     p.kind==='HouseLoggia'||p.kind==='HouseMarketHall'?[{xs:[-.34,0,.34],ys:[-.04],z:-.07,w:.13,h:.25}]:p.kind==='HouseWorkshop'?[{xs:[-.37],ys:[-.12],z:.487,w:.11,h:.16}]:
     p.kind==='HouseBoatyard'?[{xs:[-.18],ys:[.39],z:.51,w:.19,h:.14}]:[{xs:[-.36,-.10],ys:[.18],z:.514,w:.12,h:.20}];
-   for(const config of configs)for(const x of config.xs)for(const y of config.ys){if(rng()<.38)continue;const offset=new T.Vector3(x*p.width,(y+.5)*p.height,(config.z+.026)*p.depth).applyAxisAngle(new T.Vector3(0,1,0),p.angle);o.position.set(p.x+offset.x,p.ground+offset.y,p.z+offset.z);o.rotation.set(0,p.angle,0);o.scale.set(config.w*p.width*.88,config.h*p.height*.88,1);o.updateMatrix();matrices.push(o.matrix.clone());tints.push(roomLight(seed+Math.round(x*71+y*109)));}
+   for(const config of configs)for(const x of config.xs)for(const y of config.ys){if(rng()<.38)continue;const offset=new T.Vector3(x*p.width,(y+.5)*p.height,(config.z+.026)*p.depth).applyAxisAngle(new T.Vector3(0,1,0),p.angle);o.position.set(p.x+offset.x,p.ground+offset.y,p.z+offset.z);o.rotation.set(0,p.angle,0);o.scale.set(config.w*p.width*.88,config.h*p.height*.88,1);o.updateMatrix();matrices.push(o.matrix.clone());this.windowSites.push(o.position.clone());tints.push(roomLight(seed+Math.round(x*71+y*109)));}
   });
   const windows=new T.InstancedMesh(new T.PlaneGeometry(1,1),this.panes,matrices.length);windows.name='Warm inhabited window panes';matrices.forEach((m,i)=>{windows.setMatrixAt(i,m);windows.setColorAt(i,tints[i]);});windows.computeBoundingSphere();this.root.add(windows);
   const lamp=(x:number,z:number)=>{if(this.sites.some(p=>Math.hypot(p.x-x,p.z-z)<10))return;this.sites.push(new T.Vector3(x,terrainHeight(d,x,z)+4.8,z));};
@@ -34,7 +35,7 @@ export class SettlementLights{
  }
  get lampSites(){return this.sites;}
  get status(){return {strength:this.strength,glow:this.glow.color.r,lamps:this.sites.length};}
- setNightness(n:number){this.strength=T.MathUtils.smoothstep(n,.20,.78);this.panes.color.setScalar(.035+this.strength*1.65);this.glow.color.setRGB(1,.64,.30).multiplyScalar(.035+this.strength*4.5);this.pools.opacity=this.strength*.30;for(const light of this.lights)light.intensity=this.active[this.lights.indexOf(light)]?this.strength*210*this.attenuation[this.lights.indexOf(light)]:0;}
+ setNightness(n:number,windows=1){this.strength=T.MathUtils.smoothstep(n,.20,.78);this.panes.color.setScalar(.035+this.strength*1.65*windows);this.glow.color.setRGB(1,.64,.30).multiplyScalar(.035+this.strength*4.5);this.pools.opacity=this.strength*.30;for(const light of this.lights)light.intensity=this.active[this.lights.indexOf(light)]?this.strength*210*this.attenuation[this.lights.indexOf(light)]:0;}
  updateView(position:T.Vector3){
   // Keep each physical light at its fixture; replace it only after it has faded out.
   this.lights.forEach((light,i)=>{

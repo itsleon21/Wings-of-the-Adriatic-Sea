@@ -10,13 +10,20 @@ export function setVesselPose(root:T.Group,point:{x:number;z:number},water:{heig
  let heading=bearing;
  if(dt!==undefined){
   const current=root.rotation.y,delta=bearing-current;
-  const turn=Math.atan2(Math.sin(delta),Math.cos(delta))*(-Math.expm1(-dt*2.6));
+  const turn=Math.atan2(Math.sin(delta),Math.cos(delta))*(-Math.expm1(-dt*1.55));
   heading=current+T.MathUtils.clamp(turn,-turnRate*dt,turnRate*dt);
  }
- const response=3.5/(3+root.userData.hullContact.draft*root.scale.x);
+ // A displacement hull averages short waves. Keep heave faster than
+ // attitude, with more inertia for deeper, larger vessels.
+ const draft=root.userData.hullContact.draft*root.scale.x;
+ const response=1/(1+.75*draft);
  const c=Math.cos(heading),s=Math.sin(heading);
- root.position.set(point.x,water.height,point.z);
- root.rotation.set(-Math.atan((water.dx*s+water.dz*c)*response),heading,Math.atan((water.dx*c-water.dz*s)*response),'YXZ');
+ const pitch=-.055*Math.tanh((water.dx*s+water.dz*c)*response/.055);
+ const roll=.075*Math.tanh((water.dx*c-water.dz*s)*response/.075);
+ const follow=(a:number,b:number,tau:number)=>dt===undefined||dt>2?b:T.MathUtils.lerp(a,b,-Math.expm1(-dt/tau));
+ const heave=follow(root.position.y,water.height,.095+.035*draft);
+ root.position.set(point.x,T.MathUtils.clamp(heave,water.height-.14,water.height+.14),point.z);
+ root.rotation.set(follow(root.rotation.x,pitch,.47+.20*draft),heading,follow(root.rotation.z,roll,.38+.17*draft),'YXZ');
 }
 
 export function setVesselSailNightness(root:T.Group,nightness:number){
@@ -38,6 +45,7 @@ export function buildVessel(kind:VesselKind,variant:number,lamps:T.Material,offs
  const root=new T.Group(),sailing=kind==='sailing',ferry=kind==='ferry',length=ferry?10:7,beam=ferry?3.3:2.5;
  const detailed=kind==='fishing'&&offshoreFishingDetail;
  const paint=new T.MeshPhysicalMaterial({color:[0x294b50,0x355969,0x7d382d,0xddd5bd,0x536858][variant%5],roughness:.38,metalness:.12,clearcoat:.4,clearcoatRoughness:.25});
+ paint.userData.hullPaint=true;
  const cream=new T.MeshStandardMaterial({color:0xe5dec9,roughness:.7}),wood=new T.MeshStandardMaterial({color:0x936a43,roughness:.68}),dark=new T.MeshStandardMaterial({color:0x283432,roughness:.48,metalness:.55}),glass=new T.MeshPhysicalMaterial({color:0x31565b,roughness:.16,metalness:.22,clearcoat:.8});
  const add=(geo:T.BufferGeometry,m:T.Material,x=0,y=0,z=0)=>{const mesh=new T.Mesh(geo,m);mesh.position.set(x,y,z);mesh.castShadow=!(m instanceof T.MeshBasicMaterial);mesh.receiveShadow=true;if(m instanceof T.MeshStandardMaterial)m.userData.vesselSurface=true;root.add(mesh);return mesh;};
  const beamAt=(t:number)=>beam*Math.pow(Math.max(0,1-Math.pow((t-.53)/.53,2)),.48)*(t>.88?1-(t-.88)*.85:1);

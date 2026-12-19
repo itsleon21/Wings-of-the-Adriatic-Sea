@@ -55,8 +55,8 @@ export class CoralBonfire{
   wood.castShadow=stones.castShadow=true;wood.receiveShadow=stones.receiveShadow=true;
   this.root.add(wood,stones,this.flames,this.glow,new T.Mesh(geo,this.heat));this.update(0,0);
  }
- update(night:number,dt:number){
-  const strength=T.MathUtils.smoothstep(night,.32,.79);this.flames.visible=strength>.005;this.heat.visible=this.flames.visible;
+ update(night:number,dt:number,embers=1){
+  const strength=embers*T.MathUtils.smoothstep(night,.32,.79);this.flames.visible=strength>.005;this.heat.visible=this.flames.visible;
   this.time+=dt;const t=this.time,flicker=.94+.045*Math.sin(t*4.7)+.025*Math.sin(t*9.1);
   this.glow.intensity=430*strength*flicker;this.heat.opacity=.63*strength*flicker;
   if(!this.flames.visible)return;

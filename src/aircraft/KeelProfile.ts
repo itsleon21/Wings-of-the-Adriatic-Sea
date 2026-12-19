@@ -9,7 +9,7 @@ const stations:Record<AircraftId,number[][]>={
  gloster6:[[-2.908,-1.711],[-1.651,-1.817],[-1.035,-1.820],[-.415,-1.659],[.831,-1.534]],
  m67:[[-2.061,-1.621],[-1.595,-1.640],[-.728,-1.623],[.539,-1.417],[1.805,-1.280]],
  m5:[[-2.641,-.989],[-2.208,-1.001],[-.736,-.873],[.996,-.281],[2.766,.116]],
- redwing:[[-3.162,-.900],[-2.515,-.900],[-.792,-.872],[.939,-.514],[2.639,-.199]]
+ redwing:[[-2.971,-.900],[-2.443,-.900],[-.018,-.898],[.873,-.532],[2.550,-.150]]
 };
 const offset=new Vector3();
 export function keelContact(id:AircraftId,side:WaterSide,span:number,position:Vector3,attitude:Quaternion,water:WaterSample,heading:number){

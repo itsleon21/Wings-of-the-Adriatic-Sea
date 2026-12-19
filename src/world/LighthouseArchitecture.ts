@@ -37,6 +37,26 @@ export function lighthouseArchitecture(island:IslandDefinition){
  }
  // Adjacent tapered bands share their boundaries without overlapping faces.
  for(let i=0;i<5;i++)cylinder(i%2?red:stone,11-i*.8,11-(i+1)*.8,10,10+i*10);
+ // Raised stone skirt, narrow belt courses and recessed openings on every bearing.
+ cylinder(stone,11.76,11.5,1.16,5.55);
+ cylinder(stone,11.62,10.75,.62,6.43);
+ for(const level of [14.9,24.9,34.9,44.9]){
+  const r=11-(level-5)*.08;
+  cylinder(stone,r+.27,r+.18,.29,level);
+ }
+ for(let i=0;i<7;i++){
+  const angle=(i%3+1)*Math.PI/2,y=10+i*6.25,r=11-(y-5)*.08;
+  const panel=(m:T.Material,offset:number,dy:number,w:number,h:number,d:number)=>{
+   const g=new T.BoxGeometry(w,h,d);g.rotateX(-.08);g.rotateY(angle);
+   const reach=r+offset-.08*dy;
+   add(g,m,Math.sin(angle)*reach,y+dy,Math.cos(angle)*reach);
+  };
+  panel(iron,.06,0,1.78,3.05,.34);
+  panel(stone,.23,-1.6,2.35,.33,.63);
+  panel(stone,.13,1.62,2.18,.35,.45);
+  panel(stone,.25,.23,1.79,.135,.12);
+ }
+ cylinder(stone,7.3,10.55,1.7,53.7);
  cylinder(stone,11,11,2,55);
  cylinder(iron,11.3,11.3,.65,56.3);
  cylinder(glass,6.52,6.18,8.9,62.15);

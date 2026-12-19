@@ -22,3 +22,15 @@
 #race-report thead th{font-weight:500;color:#acc8c0}
 #race-finish #race-retry{padding:7px 9px;background:#e6ce9b;border:1px solid #efd9a8;color:#252b28}
 #race-finish #race-retry:hover{background:#fae5b4}
+
+#race-signal:not([hidden]){
+ position:fixed;left:50%;top:32%;transform:translate(-50%,-50%);
+ display:grid;place-items:center;pointer-events:none;z-index:8;
+ width:clamp(66px,11vh,106px);aspect-ratio:1;border-radius:50%;
+ background:radial-gradient(circle,#193946e8,#0a212ee0);
+ border:4px double #f0ce89;color:#fff1cf;
+ box-shadow:0 5px 22px #08182155,inset 0 0 0 5px #091f294d;
+ font:bold clamp(40px,7vh,68px)/1 Georgia,serif;
+}
+#race-signal[data-launch=true]{background:#14514ce6;font-size:clamp(21px,3.6vh,34px)}
+body.hud-hidden #race-signal:not([hidden]){display:none}

@@ -1,4 +1,4 @@
-# Eagle of the Adriatic
+# Wings of the Adriatic
 
 [中文](README.md) · [English](README.en.md) · [日本語](README.ja.md)
 
@@ -11,11 +11,13 @@ Public demo — no registration or sign-in required.
 
 ## Experience
 
-- Six main islands and three reefs, coastal towns, a lighthouse, a hidden cove, and mooring jetties.
+- Seven destinations, from Lighthouse Island to the Garden Hotel and the abandoned naval port.
+- Air Gazette has four flights with two photographs each. Press P to frame a shot, C to compose and Enter to save. Resume from the second stop after saving the first. Each first completion earns 250 credits and 10 sightseeing reputation.
+- In free flight press M to plot up to five waypoints, see your track and estimate flight time.
 - Red Wing One, M5, and Macchi MC.72, each with a distinct flying style.
 - A tour of every island, island commissions, aerobatics, and photography.
 - Race the Supermarine S.6, Gloster VI, and Macchi MC.72. Choose Practice, Standard, or Expert opponents in the racing hangar, fly through the five main gates, and review sector times.
-- A 20-minute day/night cycle, four weather conditions, volumetric clouds, and moving waves.
+- A 35-minute day/night cycle, four weather conditions, volumetric clouds, and moving waves.
 
 ## Run locally
 

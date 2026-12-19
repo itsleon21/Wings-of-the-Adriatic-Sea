@@ -1,8 +1,10 @@
+import {MarineBank,marineBankGLSL,stratusGLSL} from './MarineBank.ts';
+import {seaBounce} from './MarineLight.ts';
 import {cirrusVeil} from './CirrusVeil.ts';
 import * as T from 'three';
 import {ReflectionBlend,reflectionHours} from './ReflectionBlend.ts';
 import {weatherPresets} from './WeatherConfig.ts';
-import {daylightAt} from './TimeOfDay.ts';
+import {dayCycleSeconds,daylightAt} from './TimeOfDay.ts';
 import type {DaylightValues} from './TimeOfDay.ts';
 import type {WeatherValues} from './WeatherConfig.ts';
 import {createNightStars} from './NightSky.ts';
@@ -39,7 +41,7 @@ export function moonlightAt(clock:DaylightValues,weather:WeatherValues,phase:num
 /** A common HDR sky and sun drive reflections, aerial perspective and stable near/far shadows. */
 export class Daylight {
  readonly sunDirection=new T.Vector3(-.52,.64,.56).normalize();
- private summerClouds=new T.TextureLoader().load(import.meta.env.BASE_URL+"textures/summer-clouds.png");
+ private bank=new MarineBank();
  private cirrus=cirrusVeil();
  private readonly twilightFill=new T.Color();
  readonly sunColor=new T.Color(0xffdfae);
@@ -60,14 +62,19 @@ export class Daylight {
   const u=this.sky.material.uniforms;
   u.turbidity.value=2.5;u.rayleigh.value=1.75;u.mieCoefficient.value=.003;u.mieDirectionalG.value=.82;
   u.sunPosition.value.copy(this.sunDirection);u.cloudCoverage.value=0;u.cloudDensity.value=.65;u.cloudScale.value=.00075;u.cloudElevation.value=.35;u.cloudSpeed.value=.000012;
-  this.summerClouds.colorSpace=T.SRGBColorSpace;
-  this.summerClouds.wrapS=T.RepeatWrapping;
-  u.summerMap={value:null};
+  u.bankMap={value:null};u.bankCover={value:0};
   u.cirrusMap={value:this.cirrus};u.cirrusCover={value:.32};
   u.solarDirection={value:new T.Vector3()};u.lunarPhase={value:0};u.lunarDirection={value:new T.Vector3()};u.horizonColor={value:this.fogColor.clone()};u.weatherVeil={value:0};u.nightness={value:0};u.dayWarmth={value:0};u.twilightPhase={value:0};u.afterSunset={value:0};u.environmentProbe={value:0};
   this.sky.material.fragmentShader=this.sky.material.fragmentShader.replace('* showSunDisc;','* 0.0;');
-  this.sky.material.fragmentShader='uniform sampler2D summerMap;uniform sampler2D cirrusMap;uniform float cirrusCover;uniform vec3 solarDirection;uniform vec3 lunarDirection;uniform float lunarPhase;uniform vec3 horizonColor;uniform float weatherVeil;uniform float nightness;uniform float dayWarmth;uniform float twilightPhase;uniform float afterSunset;uniform float environmentProbe;\n'+this.sky.material.fragmentShader.replace('#include <tonemapping_fragment>',
+  this.sky.material.fragmentShader='uniform sampler2D bankMap;uniform float bankCover;uniform sampler2D cirrusMap;uniform float cirrusCover;uniform vec3 solarDirection;uniform vec3 lunarDirection;uniform float lunarPhase;uniform vec3 horizonColor;uniform float weatherVeil;uniform float nightness;uniform float dayWarmth;uniform float twilightPhase;uniform float afterSunset;uniform float environmentProbe;\n'+this.sky.material.fragmentShader.replace('#include <tonemapping_fragment>',
    'vec3 skyRay=normalize(vWorldPosition-cameraPosition);float horizonBlend=smoothstep(-.018,mix(.070,.024,afterSunset),skyRay.y);float remainingWarmth=1.-afterSunset*(.30+.65*smoothstep(.009,.064,skyRay.y));float solarSide=smoothstep(-.2,.7,dot(skyRay,solarDirection));float skyEnergy=mix(.126,.40,pow(dayWarmth,2.));gl_FragColor.rgb=mix(horizonColor,gl_FragColor.rgb*mix(vec3(skyEnergy),vec3(skyEnergy*.60),weatherVeil),horizonBlend);vec3 twilightScatter=mix(mix(vec3(.32,.22,.045),mix(vec3(.25,.15,.085),vec3(.34,.17,.075),solarSide),twilightPhase),mix(vec3(.10,.22,.42),vec3(.16,.19,.23),twilightPhase),smoothstep(.015,mix(.36,.56,twilightPhase),skyRay.y));gl_FragColor.rgb+=vec3(.082,.098,.11)*exp(-max(0.,skyRay.y)*5.)*horizonBlend*(1.-nightness)*(1.-weatherVeil);gl_FragColor.rgb=max(gl_FragColor.rgb,twilightScatter*dayWarmth*remainingWarmth*solarSide*(1.-weatherVeil*.55));gl_FragColor.rgb=mix(gl_FragColor.rgb,gl_FragColor.rgb/(1.+gl_FragColor.rgb*.5),smoothstep(.1,.5,weatherVeil));gl_FragColor.rgb=mix(gl_FragColor.rgb,horizonColor,weatherVeil);gl_FragColor.rgb*=mix(vec3(1.),mix(vec3(1.24,1.02,.48),vec3(1.20,.86,.60),twilightPhase),dayWarmth*.36*remainingWarmth*(1.-smoothstep(.04,.55,skyRay.y))*mix(.35,1.,solarSide));gl_FragColor.rgb*=mix(vec3(1.),vec3(.86,.98,1.14),(1.-dayWarmth)*(1.-weatherVeil));\n   '+`
+   // Keep chroma around a low sun. Roll off atmospheric radiance before
+   // adding the disc so its halo cannot clip the whole bay to white.
+   float grazing=dayWarmth*solarSide*(1.-weatherVeil);
+   float skyL=dot(gl_FragColor.rgb,vec3(.2126,.7152,.0722));
+   gl_FragColor.rgb/=1.+grazing*max(0.,skyL-.31)*.93;
+   gl_FragColor.rgb*=mix(vec3(1.),mix(vec3(1.09,.90,.64),vec3(1.17,.78,.58),twilightPhase),
+     grazing*(1.-smoothstep(.08,.45,skyRay.y)));
    // Use the same low-altitude chromaticity around the compass; retain a
    // directional luminance gradient, then transition into the upper sky.
    // Multiple scattering keeps the anti-solar hemisphere luminous just after first light.
@@ -82,33 +89,30 @@ export class Daylight {
    const vec3 luminance=vec3(.2126,.7152,.0722);
    vec3 beltColor=tint*dot(gl_FragColor.rgb,luminance)/dot(tint,luminance);
    gl_FragColor.rgb=mix(gl_FragColor.rgb,beltColor,belt);
-   // Distant painted banks sit beyond the navigable volume. Match the sea at the horizon.
-   float summer=smoothstep(.055,.34,solarDirection.y)*(1.-smoothstep(.02,.48,weatherVeil));
-   if(summer>.001 && skyRay.y>0.){
-    float elevation=skyRay.y;
-    vec3 azure=mix(vec3(.22,.64,1.28),vec3(.023,.205,.71),smoothstep(.0,.42,elevation));
-    azure=mix(azure,vec3(.012,.104,.44),smoothstep(.36,1.,elevation));
-    gl_FragColor.rgb=mix(gl_FragColor.rgb,azure,summer*.94*smoothstep(0.,.055,elevation));
-    if(elevation<.60 && environmentProbe<.5){
-     float azimuth=atan(skyRay.z,skyRay.x)/6.2831853;
-     float u=azimuth*4.+time*.00024+.07*sin(azimuth*18.84956);
-     float v=(elevation-.012+cameraPosition.y/28000.)*(2.45+.52*sin(azimuth*31.41593));
-     vec4 bank=texture2D(summerMap,vec2(u,v));
-     float mask=smoothstep(.045,.17,v)*(1.-smoothstep(.95,1.,v))*smoothstep(.0,.032,elevation);
-     vec3 paint=bank.rgb*bank.rgb*vec3(1.85,1.72,1.58)+vec3(.06,.13,.23);
-     gl_FragColor.rgb=mix(gl_FragColor.rgb,paint,bank.a*mask*summer*.96);
-    }
-   }
+   // Chromatic extinction in the last few degrees of the solar arc.
+   // Retain blue overhead and keep the warm shoulder above the horizon.
+   float sunUp=smoothstep(-.028,.062,solarDirection.y);
+   float golden=sunUp*(1.-smoothstep(.16,.52,solarDirection.y))*(1.-weatherVeil);
+   float sunCos=clamp(dot(skyRay,solarDirection),0.,1.);
+   float lowArc=exp(-max(0.,skyRay.y)*4.6);
+   float aureole=pow(sunCos,11.)*.38+pow(sunCos,75.)*.49;
+   vec3 amber=mix(vec3(1.08,.71,.38),vec3(1.15,.51,.21),twilightPhase);
+   gl_FragColor.rgb*=mix(vec3(1.),amber*vec3(1.21,1.26,1.37),golden*lowArc*(.30+.62*solarSide));
+   gl_FragColor.rgb+=amber*golden*horizonBlend*(.073*lowArc+aureole*.46);
+   ${marineBankGLSL}
    float highAir=cirrusCover*smoothstep(.026,.19,skyRay.y);
    if(highAir>.002){
     vec2 sheet=cameraPosition.xz+skyRay.xz*(max(300.,4900.-cameraPosition.y)/max(.04,skyRay.y));
     vec2 uv=mat2(.91,.415,-.415,.91)*sheet/23600.+vec2(time*.000013,.19);
+    vec2 windShear=texture2D(cirrusMap,uv*.56+.29).rg-vec2(.14,.5);
+    uv+=windShear*vec2(.072,.105);
     float veil=texture2D(cirrusMap,uv).r;
-    float wisps=texture2D(cirrusMap,uv*2.71+vec2(.31,.57)).r;
-    float ice=veil*(.36+.64*wisps)*highAir*mix(.58,1.,solarSide);
+    float wisps=texture2D(cirrusMap,mat2(2.13,1.48,-1.48,2.13)*uv+vec2(.31,.57)).r;
+    float ice=veil*(.26+.74*wisps)*highAir*mix(.58,1.,solarSide);
     vec3 iceLight=mix(vec3(.87,1.01,1.16),mix(vec3(1.12,.82,.55),vec3(1.05,.62,.41),twilightPhase),lowDay*(.41+.59*solarSide));
     gl_FragColor.rgb=mix(gl_FragColor.rgb,iceLight,ice);
    }
+   ${stratusGLSL}
    vec3 nightSky=mix(horizonColor,vec3(.0025,.0045,.011),smoothstep(-.002,.20,skyRay.y));
    gl_FragColor.rgb=mix(gl_FragColor.rgb,nightSky,nightness);
 
@@ -126,13 +130,13 @@ export class Daylight {
     float phase=smoothstep(-aa,aa,p.x*side-cos(lunarPhase)*width);
     float maria=smoothstep(-.35,.65,sin(p.x*8.+p.y*3.)*.48+cos(p.y*11.-p.x*4.)*.28+sin(p.y*19.+p.x*13.)*.13);
     vec3 moon=mix(vec3(.62,.57,.50),vec3(.86,.86,.84),altitude)*(1.-.17*maria);
-    gl_FragColor.rgb=mix(gl_FragColor.rgb,moon,rim*phase*aboveSea*(1.-weatherVeil)*mix(.44,.94,altitude));
+    gl_FragColor.rgb=mix(gl_FragColor.rgb,moon,rim*phase*aboveSea*(1.-weatherVeil)*(1.-cloudScreen)*mix(.44,.94,altitude));
    }
-   `+'   vec3 solarRay=normalize(vWorldPosition-cameraPosition);float solarDot=dot(solarRay,solarDirection);float horizonVisibility=smoothstep(-.004,.003,solarRay.y);float sunDisc=smoothstep(.999953,.999980,solarDot);float solarHalo=pow(max(solarDot,0.),2400.);float solarVisibility=horizonVisibility*showSunDisc*(1.-weatherVeil);float outerHalo=(pow(max(solarDot,0.),210.)*.15+pow(max(solarDot,0.),42.)*.045)*dayWarmth;gl_FragColor.rgb+=mix(vec3(1.,.93,.78),mix(vec3(1.,.72,.12),vec3(1.,.24,.035),twilightPhase),dayWarmth)*(solarHalo*.13+outerHalo*.55)*solarVisibility*(1.-sunDisc);vec3 solarSurface=mix(vec3(18.,17.,14.),mix(vec3(4.5,2.6,.26),vec3(4.8,.62,.055),twilightPhase),dayWarmth)*(.78+.22*sqrt(clamp((solarDot-.999953)/.000047,0.,1.)));gl_FragColor.rgb=mix(gl_FragColor.rgb,solarSurface,sunDisc*solarVisibility);\n   gl_FragColor.rgb=mix(gl_FragColor.rgb,horizonColor,smoothstep(.10,.55,weatherVeil)*(1.-smoothstep(-.065,.035,skyRay.y)));\n   if(environmentProbe>.5){float radianceLuma=dot(gl_FragColor.rgb,vec3(.2126,.7152,.0722));gl_FragColor.rgb=mix(vec3(radianceLuma),gl_FragColor.rgb,.40); }\n#include <tonemapping_fragment>');
+   `+'   vec3 solarRay=normalize(vWorldPosition-cameraPosition);float solarDot=dot(solarRay,solarDirection);float horizonVisibility=smoothstep(-.004,.003,solarRay.y);float sunDisc=smoothstep(.999953,.999980,solarDot);float solarHalo=pow(max(solarDot,0.),2400.);float solarVisibility=horizonVisibility*(1.-cloudScreen)*(1.-.94*bankVisibility)*showSunDisc*step(0.,cameraPosition.y)*(1.-weatherVeil);float outerHalo=(pow(max(solarDot,0.),210.)*.15+pow(max(solarDot,0.),42.)*.045)*dayWarmth;gl_FragColor.rgb+=mix(vec3(1.,.93,.78),mix(vec3(1.,.72,.12),vec3(1.,.24,.035),twilightPhase),dayWarmth)*(solarHalo*.13+outerHalo*.55)*solarVisibility*(1.-sunDisc);vec3 solarSurface=mix(vec3(18.,17.,14.),mix(vec3(4.5,2.6,.26),vec3(4.8,.62,.055),twilightPhase),dayWarmth)*(.78+.22*sqrt(clamp((solarDot-.999953)/.000047,0.,1.)));gl_FragColor.rgb=mix(gl_FragColor.rgb,solarSurface,sunDisc*solarVisibility);\n   gl_FragColor.rgb=mix(gl_FragColor.rgb,horizonColor,smoothstep(.10,.55,weatherVeil)*(1.-smoothstep(-.065,.035,skyRay.y)));\n   if(environmentProbe>.5){float radianceLuma=dot(gl_FragColor.rgb,vec3(.2126,.7152,.0722));gl_FragColor.rgb=mix(vec3(radianceLuma),gl_FragColor.rgb,.71); }\n#include <tonemapping_fragment>');
   scene.add(this.sky,this.stars);
   // Linear HDR radiance includes broad cloud highlights, without a blazing sun-disc reflection.
   this.probeSky=this.sky.clone();this.probeSky.material=this.sky.material.clone();
-  u.summerMap.value=this.summerClouds;
+  u.bankMap.value=this.probeSky.material.uniforms.bankMap.value=this.bank.texture;
   this.probeSky.scale.setScalar(1000);this.probeScene.add(this.probeSky);
   this.probeSea=new T.Mesh(new T.PlaneGeometry(4000,4000),new T.MeshBasicMaterial({color:0x6c7979,side:T.DoubleSide}));
   this.probeSea.rotation.x=-Math.PI/2;this.probeSea.position.y=-12;this.probeScene.add(this.probeSea);
@@ -156,7 +160,9 @@ export class Daylight {
  /** Strength of a visible celestial source, independent of the ambient sky fill. */
  get celestialReflection(){return Math.max(this.sunReflection,this.moonlight*.85);}
  get starField(){return this.stars;}
+ bindBerthLamps(lamps:T.Vector4[]){this.shadows.uniforms.berthLamps.value=lamps;}
  bindCoastLight(uniforms:Record<string,T.IUniform>){this.shadows.bindCoastLight(uniforms);}
+ get updatedTerrainShadows(){return this.shadows.terrainUpdated;}
  get seaCloudUniforms(){return this.shadows.seaCloudUniforms;}
  prepare(root:T.Object3D){this.shadows.prepare(root);}
  setAircraft(root:T.Object3D){this.shadows.setAircraft(root);}
@@ -165,23 +171,23 @@ export class Daylight {
  setShadows(enabled:boolean){this.shadows.enabled=enabled;}
 
  update(_focus:T.Vector3,camera:T.PerspectiveCamera,flying:boolean,dt=0){
-  this.time+=dt;this.lunarAge+=dt/(1200*29.53059);this.sky.material.uniforms.lunarPhase.value=this.lunarAge*Math.PI*2;this.stars.material.uniforms.pixelRatio.value=this.renderer.getPixelRatio();this.stars.material.uniforms.time.value=this.time;this.sky.material.uniforms.time.value=this.time;this.sky.position.copy(camera.position);
+  this.time+=dt;this.lunarAge+=dt/(dayCycleSeconds*29.53059);this.sky.material.uniforms.lunarPhase.value=this.lunarAge*Math.PI*2;this.stars.material.uniforms.pixelRatio.value=this.renderer.getPixelRatio();this.stars.material.uniforms.time.value=this.time;this.sky.material.uniforms.time.value=this.time;this.sky.position.copy(camera.position);
   this.reflectionBlend?.update(this.renderer,this.lightingHour,this.lightingCoverage);
   camera.updateMatrixWorld();this.sunlight.position.copy(_focus).addScaledVector(this.sunDirection,1800);this.sunlight.target.position.copy(_focus);this.shadows.update(this.renderer,this.scene,_focus,this.sunDirection,dt,flying);
  }
  private copyProbe(){
   const source=this.sky.material.uniforms,target=this.probeSky.material.uniforms;
   for(const name of Object.keys(source)){
-   if(name==='summerMap')continue;
+   // The same cloud banks must appear in the airframe's prefiltered sky.
    const value=source[name].value;
    target[name].value=value instanceof T.Texture?value:value?.clone?value.clone():value;
   }
   target.environmentProbe.value=1;target.showSunDisc.value=false;
-  target.cloudCoverage.value=this.lightingCoverage*.65;target.cloudDensity.value=.55;
-  const day=daylightAt(this.lightingHour).day;
-  this.probeSea.material.color.setRGB(.10,.14,.15).multiplyScalar(.03+.97*day);
+  target.cloudCoverage.value=0;target.cloudDensity.value=.55;
+  seaBounce(this.probeSea.material.color,this.currentClock,this.currentWeather);
  }
  async warmEnvironment(){
+  await this.bank.ready;
   const maps:T.WebGLRenderTarget[]=[];
   for(const weather of[weatherPresets.sunny,weatherPresets.rain])for(const hour of reflectionHours){
    if(this.disposed){for(const map of maps)map.dispose();return;}
@@ -189,7 +195,7 @@ export class Daylight {
    this.setWeather(weather,daylightAt(hour));this.copyProbe();this.setWeather(previousWeather,previousClock);
    maps.push(this.pmrem.fromScene(this.probeScene,.04,.1,16000,{size:64}));
    // Give the loading UI and asset decoding a frame between inexpensive probe bakes.
-   await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
+   if(maps.length%3===0)await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
   }
   if(this.disposed){for(const map of maps)map.dispose();return;}
   this.reflectionBlend=new ReflectionBlend(maps);
@@ -208,16 +214,20 @@ export class Daylight {
   u.afterSunset.value=afterSunset;u.solarDirection.value.fromArray(clock.solarDirection).normalize();u.lunarDirection.value.fromArray(clock.moonDirection).normalize();u.sunPosition.value.copy(u.solarDirection.value);u.showSunDisc.value=clock.day>.08&&clock.solarElevation>-.01;u.nightness.value=clock.nightness;u.dayWarmth.value=clock.warm*.70;u.twilightPhase.value=clock.sunset;u.cloudCoverage.value=0;u.cloudDensity.value=w.density;u.cloudSpeed.value=.000008+w.wind*.000018;u.turbidity.value=w.haze;
   horizonRadiance(this.fogColor,w,clock,afterSunset);this.fogColor.lerp(this.twilightFill.setRGB(.24,.51,.84),
    .80*T.MathUtils.smoothstep(clock.solarElevation,.06,.35)*(1-T.MathUtils.smoothstep(w.coverage,.38,.85)));
-  u.horizonColor.value.copy(this.fogColor);u.weatherVeil.value=Math.max(Math.max(0,(w.coverage-.58)/.42)*.58,w.fogFar<3000?.38:0);
+  u.bankCover.value=T.MathUtils.smoothstep(w.coverage,.055,.85);
+  u.horizonColor.value.copy(this.fogColor);u.weatherVeil.value=Math.max(Math.max(0,(w.coverage-.58)/.42)*.58,.38*(1-T.MathUtils.smoothstep(w.fogFar,2400,4400)));
   const fog=this.scene.fog as T.Fog;fog.color.copy(this.fogColor);fog.near=w.fogNear*(w.fogFar>9000?.65:1)*(1.-clock.warm*.32)*(1.-clock.nightness*.55);fog.far=w.fogFar*(w.fogFar>9000?.90:1)*(1.-clock.nightness*.45)*(1.-clock.warm*.10);
   // Cool skylight keeps shaded plaster distinct from the warm, sunlit facade.
-  this.hemi.color.setHex(0xe6ecfa).lerp(this.twilightFill.setRGB(.80+.10*clock.sunset,.85,.98-.12*clock.sunset),clock.warm).lerp(this.twilightFill.setHex(0x88a3ca),clock.nightness);
-  const seaBounce=clock.day*(1-w.rain)*(1-clock.warm);
-  this.hemi.groundColor.setRGB(.24+.07*clock.warm,.22+.025*clock.warm+.045*seaBounce,.19+.05*clock.nightness+.065*seaBounce)
+  this.hemi.color.setHex(0xe6ecfa).lerp(this.twilightFill.setRGB(.80+.10*clock.sunset,.85,.98-.12*clock.sunset),clock.warm).lerp(this.twilightFill.setHex(0x95b4da),clock.nightness);
+  seaBounce(this.hemi.groundColor,clock,w).multiplyScalar(1.24)
+   .lerp(this.twilightFill.setRGB(.23,.21,.18),.29*clock.day)
    .lerp(this.twilightFill.setRGB(.085,.115,.15),clock.nightness);
-  this.hemi.intensity=.08+.055*clock.nightness+(.16+w.ambient*.47)*clock.day+.06*clock.warm;
-  this.scene.environmentIntensity=T.MathUtils.lerp(.66+w.ambient*.34,.55,clock.nightness);this.scene.environmentRotation.set(0,0,0);
-  this.sunlight.intensity=w.sun*clock.day*1.18+.61*this.moonlight;this.sunlight.color.copy(this.sunColor).lerp(new T.Color(0xf0eeE7),w.coverage*.28);
+  // Retain sky fill in backlight, including before the sun clears the headland.
+  this.hemi.intensity=.08+.31*clock.nightness+(.19+w.ambient*.55)*clock.day+.18*clock.warm;
+  const diffuseSky=clock.day*(.56*w.rain+.49*clock.warm*(1-w.rain));
+  this.hemi.intensity+=diffuseSky;
+  this.scene.environmentIntensity=T.MathUtils.lerp(.66+w.ambient*.34,.65,clock.nightness);this.scene.environmentRotation.set(0,0,0);
+  this.sunlight.intensity=w.sun*clock.day*1.09+.79*this.moonlight;this.sunlight.color.copy(this.sunColor).lerp(new T.Color(0xf0eeE7),w.coverage*.28);
  }
- dispose(){this.disposed=true;this.summerClouds.dispose();this.cirrus.dispose();this.reflectionBlend?.dispose();this.pmrem.dispose();this.probeSky.material.dispose();this.probeSea.geometry.dispose();this.probeSea.material.dispose();this.stars.traverse(o=>{if(o instanceof T.Mesh||o instanceof T.Points||o instanceof T.LineSegments){o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])m.dispose();}});this.shadows.dispose();this.sunlight.dispose();this.environment.dispose();this.sky.material.dispose();this.sky.geometry.dispose();}
+ dispose(){this.disposed=true;this.bank.dispose();this.cirrus.dispose();this.reflectionBlend?.dispose();this.pmrem.dispose();this.probeSky.material.dispose();this.probeSea.geometry.dispose();this.probeSea.material.dispose();this.stars.traverse(o=>{if(o instanceof T.Mesh||o instanceof T.Points||o instanceof T.LineSegments){o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])m.dispose();}});this.shadows.dispose();this.sunlight.dispose();this.environment.dispose();this.sky.material.dispose();this.sky.geometry.dispose();}
 }

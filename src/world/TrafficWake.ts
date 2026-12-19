@@ -1,3 +1,4 @@
+import {displacementGLSL} from './SeaSpectrum.ts';
 import * as T from 'three';
 import {Ocean,shoreGLSL} from './Ocean.ts';
 import {oceanWaveGLSL} from './OceanWaves.ts';
@@ -25,9 +26,10 @@ export class TrafficWake{
 uniform float time;uniform vec4 storm;attribute vec2 band;varying vec2 vBand;varying vec2 vWorld;
 ${shoreGLSL}
 ${oceanWaveGLSL}
+${displacementGLSL}
 void main(){vec3 p=position;vWorld=p.xz;vBand=band;
 float fade=smoothstep(1.,7.,-seaBed(p.xz))*(1.-smoothstep(1000.,2800.,distance(cameraPosition.xz,p.xz)));
-p.y+=oceanWave(p.xz,time,storm.x).x*fade;
+p.y+=displacedWater(p.xz,time,storm.x).x*fade;
 vec4 mvPosition=viewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mvPosition;
 #include <logdepthbuf_vertex>
 }`,fragmentShader:`#include <logdepthbuf_pars_fragment>

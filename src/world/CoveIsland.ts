@@ -20,7 +20,7 @@ export function buildCoveArch(d:IslandDefinition){
  };
  const tri=(a:T.Vector3,b:T.Vector3,c:T.Vector3,_shade:number)=>{for(const p of[a,b,c])positions.push(p.x,p.y,p.z);};
  const quad=(a:T.Vector3,b:T.Vector3,c:T.Vector3,e:T.Vector3,shade:number)=>{tri(a,b,e,shade);tri(b,c,e,shade);};
- const nx=20,nz=52;
+ const nx=72,nz=86;
  for(let i=0;i<nx;i++)for(let j=0;j<nz;j++){
   const x=coveCave.minX+(coveCave.maxX-coveCave.minX)*i/nx,xx=coveCave.minX+(coveCave.maxX-coveCave.minX)*(i+1)/nx;
   const z=coveCave.z-coveCave.halfWidth+2*coveCave.halfWidth*j/nz,zz=coveCave.z-coveCave.halfWidth+2*coveCave.halfWidth*(j+1)/nz;
@@ -40,16 +40,24 @@ export function buildCoveArch(d:IslandDefinition){
 
 /** Solid buttresses and offshore stacks break the silhouette; these are volumes, not coplanar films. */
 export function addCoveLandmarks(root:T.Group,d:IslandDefinition,blockers:T.Box3[]){
- const rng=random(830),geo=new T.CylinderGeometry(.12,1,1,5,3),p=geo.attributes.position;
- for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i),r=1+.14*Math.sin(y*14+x*7+z*9);p.setXYZ(i,x*r,y,z*r);}geo.computeVertexNormals();
+ const rng=random(830),geo=new T.CylinderGeometry(.49,1,1,8,4),p=geo.attributes.position;
+ for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i),r=1+.14*Math.sin(y*14+x*7+z*9);p.setXYZ(i,x*r+.24*y,y+.13*x-.09*z+.045*Math.sin(6*x+3*z),z*r-.17*y);}geo.computeVertexNormals();
  const items:{x:number;y:number;z:number;sx:number;sy:number;sz:number}[]=[];
- for(let i=0;i<46;i++){
-  const a=i/46*Math.PI*2,r=1.07+rng()*.16,x=d.x+Math.cos(a)*d.rx*r,z=d.z+Math.sin(a)*d.rz*r;
-  if(x>d.x+130&&Math.abs(z-d.z-coveCave.z)<90)continue;
-  const sy=9+rng()*25;items.push({...covePoint(d,x,z),y:sy*.37-3,sx:4+rng()*10,sy,sz:4+rng()*9});
+ for(let group=0;group<15;group++){
+  const angle=(group+rng()*.93)*Math.PI*2/15;
+  const radius=1.02+rng()*.21;
+  const count=2+Math.floor(rng()*5);
+  for(let i=0;i<count;i++){
+   const a=angle+(rng()-.5)*.25,r=radius+(rng()-.5)*.14;
+   const x=Math.cos(a)*d.rx*r,z=Math.sin(a)*d.rz*r;
+   if(x>130&&Math.abs(z-coveCave.z)<105)continue;
+   const size=i===0?16+rng()*19:4+rng()*13;
+   const sy=size*(.55+rng()*.94);
+   items.push({...covePoint(d,d.x+x,d.z+z),y:sy*.27,sx:size*(.5+rng()*.46),sy,sz:size*(.42+rng()*.45)});
+  }
  }
  const mesh=new T.InstancedMesh(geo,new T.MeshStandardMaterial({color:0xffffff,roughness:.98,flatShading:true}),items.length),dummy=new T.Object3D(),color=new T.Color();
- items.forEach((v,i)=>{dummy.position.set(v.x,v.y,v.z);dummy.scale.set(v.sx,v.sy,v.sz);dummy.rotation.set((rng()-.5)*.17,rng()*6.28,(rng()-.5)*.17);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);color.setHex(i%3===0?0xc9bfa6:0xb4ae99);mesh.setColorAt(i,color);blockers.push(new T.Box3(new T.Vector3(v.x-v.sx,v.y-v.sy/2,v.z-v.sz),new T.Vector3(v.x+v.sx,v.y+v.sy/2,v.z+v.sz)));});
+ items.forEach((v,i)=>{dummy.position.set(v.x,v.y,v.z);dummy.scale.set(v.sx,v.sy,v.sz);dummy.rotation.set((rng()-.5)*.17,rng()*6.28,(rng()-.5)*.17);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);color.setHex(i%3===0?0xc9bfa6:0xb4ae99);mesh.setColorAt(i,color);const extent=Math.max(v.sx,v.sz);blockers.push(new T.Box3(new T.Vector3(v.x-extent,v.y-v.sy/2,v.z-extent),new T.Vector3(v.x+extent,v.y+v.sy*.65,v.z+extent)));});
  mesh.name='隐秘海湾 / offshore stacks';mesh.castShadow=mesh.receiveShadow=true;root.add(mesh);
  // Faceted boulders form the weathered arch voussoirs and break its machined outline.
  const archRocks=new T.InstancedMesh(new T.DodecahedronGeometry(1,0),new T.MeshStandardMaterial({color:0xc7bca3,roughness:1,flatShading:true}),44);

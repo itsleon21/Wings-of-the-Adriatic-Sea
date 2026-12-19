@@ -6,7 +6,7 @@ const windHeading=Math.atan2(marineWindDirection.z,marineWindDirection.x);
 // Spread offshore energy across two crossing swells, each with its own bandwidth.
 const bands=[
  [ .34,87,.33,.2],[ .67,71,.28,2.9],[ .06,58,.23,4.4],
- [1.31,49,.26,1.8],[1.76,37,.20,5.2],[1.04,27,.15,3.2],
+ [1.31,49,.27,1.8],[1.76,37,.22,5.2],[1.04,27,.19,3.2],
  [windHeading-.59,17,.19,2.1],[windHeading+.41,11,.14,.7],
  [windHeading+.04,6.7,.073,4.1],[windHeading-.83,4.1,.048,5.9],
 ];
@@ -14,12 +14,14 @@ export const waveComponents=bands.map(([angle,wavelength,weight,phase])=>{
  const k=Math.PI*2/wavelength;
  return{x:Math.cos(angle),z:Math.sin(angle),k,speed:Math.sqrt(9.81*k),weight,phase};
 });
-export const waveAmplitude=(wind:number)=>.34+Math.max(0,Math.min(1,wind))*.64;
+export const waveAmplitude=(wind:number)=>.49+Math.max(0,Math.min(1,wind))*.68;
 // Each train crosses a different patch of water. Phase bends change the local
 // direction and spacing; the packet envelope changes which train dominates.
 const seaTrains=waveComponents.map((wave,i)=>{
  const angle=1.23+i*2.39996;
- return {...wave,px:Math.cos(angle)*(.0048+i*.0011),pz:Math.sin(angle)*(.0048+i*.0011),bend:2.1+(i%4)*.72,shelterMix:i<6?.40:.65,mouthMix:i<6?0:.28};
+ // More energy in crossing wind waves, without lifting the long swell
+ // that controls dock clearance. Groups advance at half phase speed.
+ return {...wave,weight:wave.weight*(i<5?1:i<8?1.22:1.34),px:Math.cos(angle)*(.0048+i*.0011),pz:Math.sin(angle)*(.0048+i*.0011),bend:2.1+(i%4)*.72,shelterMix:i<6?.40:.65,mouthMix:i<6?0:.28};
 });
 export function sampleOceanWaves(x:number,z:number,time:number,wind:number){
  const amplitude=waveAmplitude(wind),shelter=seaShelter(x,z);
@@ -29,21 +31,25 @@ export function sampleOceanWaves(x:number,z:number,time:number,wind:number){
  for(const c of seaTrains){
   const distance=along*c.x+across*c.z,patch=along*c.px+across*c.pz+c.phase;
   const phase=distance*c.k-time*c.speed+c.phase+c.bend*Math.sin(patch);
-  const packet=distance*c.k*.16-time*c.speed*.12+patch*1.9+c.phase;
+  const packet=distance*c.k*.16-time*c.speed*.08+patch*1.9+c.phase;
   const envelope=.60+.40*Math.sin(packet),edge=.40*Math.cos(packet);
   const calm=shelter.value,lee=1-calm;
   const shelterScale=calm*(1-c.shelterMix*lee)+c.mouthMix*4*calm*lee*lee;
   const shelterGrade=1-c.shelterMix+2*c.shelterMix*calm+c.mouthMix*4*lee*(1-3*calm);
   const a=amplitude*c.weight,sin=Math.sin(phase),cos=Math.cos(phase),bend=c.bend*Math.cos(patch);
-  const h=a*sin*envelope;
-  const gx=a*(cos*envelope*(c.k*c.x+bend*c.px)+sin*edge*(c.k*.16*c.x+1.9*c.px));
-  const gz=a*(cos*envelope*(c.k*c.z+bend*c.pz)+sin*edge*(c.k*.16*c.z+1.9*c.pz));
+  // Second harmonic: steeper crests, broader troughs. Keep the mean level
+  // and the maximum of each train unchanged, including during a wind fade.
+  const lambda=.095+.14*wind,scale=1/(1+.5*lambda);
+  const lift=scale*(sin+lambda*(sin*sin-.5)),grade=scale*cos*(1+2*lambda*sin);
+  const h=a*lift*envelope;
+  const gx=a*(grade*envelope*(c.k*c.x+bend*c.px)+lift*edge*(c.k*.16*c.x+1.9*c.px));
+  const gz=a*(grade*envelope*(c.k*c.z+bend*c.pz)+lift*edge*(c.k*.16*c.z+1.9*c.pz));
   height+=h*shelterScale;dx+=gx*shelterScale;dz+=gz*shelterScale;
   shelterDx+=h*shelterGrade*shelter.dx;shelterDz+=h*shelterGrade*shelter.dz;
-  velocity-=a*c.speed*(cos*envelope+sin*edge*.12)*shelterScale;
+  velocity-=a*c.speed*(grade*envelope+lift*edge*.08)*shelterScale;
  }
  const du=(12*dx-7*dz)*Math.cos(u),dv=(5*dx+9*dz)*Math.cos(v);
- return{height,dx:dx+du*.0081-dv*.0043+shelterDx,dz:dz+du*.0063+dv*.0137+shelterDz,velocity};
+ return{height,exposure:shelter.value,dx:dx+du*.0081-dv*.0043+shelterDx,dz:dz+du*.0063+dv*.0137+shelterDz,velocity};
 }
 const gl=(n:number)=>n.toFixed(12);
 const pine=islands.find(d=>d.id==='pine')!;
@@ -73,20 +79,23 @@ export const oceanWaveGLSL=`vec3 waveShelter(vec2 p){
  return vec3(shelter,shelterGradient);
 }
 vec3 oceanWave(vec2 p,float t,float wind,float footprint){
- float a=.34+clamp(wind,0.,1.)*.64;vec3 result=vec3(0.);
+ float a=.49+clamp(wind,0.,1.)*.68;vec3 result=vec3(0.);
  vec2 patchPhase=vec2(dot(p,vec2(.0081,.0063)),dot(p,vec2(-.0043,.0137)));
  vec2 warped=p+mat2(12.,-7.,5.,9.)*sin(patchPhase);
  vec3 basin=waveShelter(p);
+ float lambda=.095+.14*wind,norm=1./(1.+.5*lambda);
  float shelter=basin.x;vec2 shelterGradient=basin.yz;
  vec2 shelterSlope=vec2(0.);
  ${seaTrains.map(c=>`{
   vec2 d=vec2(${gl(c.x)},${gl(c.z)}),g=vec2(${gl(c.px)},${gl(c.pz)});
   float distanceAlong=dot(warped,d),localPhase=dot(warped,g)+${gl(c.phase)};
   float phase=distanceAlong*${gl(c.k)}-t*${gl(c.speed)}+${gl(c.phase)}+${gl(c.bend)}*sin(localPhase);
-  float packet=distanceAlong*${gl(c.k*.16)}-t*${gl(c.speed*.12)}+localPhase*1.9+${gl(c.phase)};
-  float envelope=.60+.40*sin(packet),height=a*${gl(c.weight)}*sin(phase)*envelope;
-  vec2 slope=a*${gl(c.weight)}*(cos(phase)*envelope*(d*${gl(c.k)}+g*${gl(c.bend)}*cos(localPhase))+
-   sin(phase)*.40*cos(packet)*(d*${gl(c.k*.16)}+1.9*g));
+  float packet=distanceAlong*${gl(c.k*.16)}-t*${gl(c.speed*.08)}+localPhase*1.9+${gl(c.phase)};
+  float s=sin(phase);
+  float lift=norm*(s+lambda*(s*s-.5)),grade=norm*cos(phase)*(1.+2.*lambda*s);
+  float envelope=.60+.40*sin(packet),height=a*${gl(c.weight)}*lift*envelope;
+  vec2 slope=a*${gl(c.weight)}*(grade*envelope*(d*${gl(c.k)}+g*${gl(c.bend)}*cos(localPhase))+
+   lift*.40*cos(packet)*(d*${gl(c.k*.16)}+1.9*g));
   float lee=1.-shelter;
   float scale=shelter*(1.-${gl(c.shelterMix)}*lee)+${gl(c.mouthMix*4)}*shelter*lee*lee;
   // Attenuate each train as its phase changes by up to half a cycle per pixel.
@@ -100,4 +109,8 @@ vec3 oceanWave(vec2 p,float t,float wind,float footprint){
  return result;
 }
 vec3 oceanWave(vec2 p,float t,float wind){return oceanWave(p,t,wind,0.);}`;
-export const oceanGridCoordinate=(u:number)=>Math.sign(u)*(190*Math.abs(u)+23810*Math.abs(u)**5);
+// Concentrate the same vertex budget around the pilot and the waterline.
+export function oceanGridCoordinate(u:number){
+ const x=Math.abs(u);
+ return Math.sign(u)*(48*x+185*x*x+760*x**4+23007*x**9);
+}

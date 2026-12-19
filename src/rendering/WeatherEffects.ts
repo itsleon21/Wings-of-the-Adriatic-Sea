@@ -10,6 +10,8 @@ export class WeatherEffects{
  private clouds:CloudVolumes;private cloudScene=new T.Scene();
  immersion=0;readonly rain:T.LineSegments;private opacity={value:0};private time={value:0};private wind={value:.2};private rainVelocity={value:new T.Vector3(0,-32,0)};private rainTravel={value:new T.Vector3()};
  constructor(scene:T.Scene,seed?:number){this.clouds=new CloudVolumes(this.cloudScene,seed);this.rain=createRainStreaks(this.opacity,this.time,this.wind,this.rainVelocity,this.rainTravel);scene.add(this.rain);}
+ setFront(cell?:import('./WeatherConfig.ts').RainCell,flash=0,bands:readonly import('./WeatherConfig.ts').RainCell[]=[]){this.clouds.bands=bands;this.clouds.front=cell;this.clouds.flash=flash;}
+ get ready(){return this.clouds.ready;}
  createCloudPass(camera:T.PerspectiveCamera){return new CloudPass(this.cloudScene,camera,this.clouds);}
  cloudImmersionAt(position:T.Vector3){return this.clouds.immersion(position);}
  get cloudLayout(){return this.clouds.shadowLayout;}

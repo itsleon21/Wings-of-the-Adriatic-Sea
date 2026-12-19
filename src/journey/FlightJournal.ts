@@ -1,3 +1,5 @@
+import {islandNotes,type Note} from './IslandNotes.ts';
+import {editions,type Edition} from './PhotoFlights.ts';
 import {commitProgress,journalKey,progressStorage,workshopKey} from './ProgressStorage.ts';
 import {coastalCheckpoint,observationCheckpoint} from '../missions/GeographicCheckpoints.ts';
 import {canTalkToPirateCrew,pirateBoatStop} from './AirPirate.ts';
@@ -25,7 +27,7 @@ export const commissions=[
 
 ];
 export interface MailProgress {phase:'departure'|'cruise'|'approach';event:'unseen'|'offered'|'accepted'|'declined'|'completed'}
-export interface JournalSave {version:1;bestScores?:Record<string,number>;replays?:string[];storyEvents?:Record<string,'accepted'|'declined'|'completed'>;discoveries?:string[];mail?:Record<string,MailProgress>;storyProgress?:Record<string,number>;visited:string[];docked:string[];completed:string[];entries:string[];airSeconds:number;distance:number;photos:number;raceWinner:boolean;recordCommissions?:string[];livery:'original'|'azure'|'ivory'}
+export interface JournalSave {version:1;islandNotes?:string[];photoFlights?:Record<string,1|2>;bestScores?:Record<string,number>;replays?:string[];storyEvents?:Record<string,'accepted'|'declined'|'completed'>;discoveries?:string[];mail?:Record<string,MailProgress>;storyProgress?:Record<string,number>;visited:string[];docked:string[];completed:string[];entries:string[];airSeconds:number;distance:number;photos:number;raceWinner:boolean;recordCommissions?:string[];livery:'original'|'azure'|'ivory'}
 const empty=():JournalSave=>({version:1,visited:[],docked:[],completed:[],entries:[],airSeconds:0,distance:0,photos:0,raceWinner:false,livery:'original'});
 export class FlightJournal {
  readonly workshop:Workshop;readonly assessment=new FlightAssessment();pendingSettlement?:Settlement;private scoreReplay=false;lastSettlement?:Settlement;
@@ -130,6 +132,18 @@ export class FlightJournal {
  activityTarget?:ReturnType<typeof jobWaypoint>;
  festivalStage=0;
  activitySeconds=0;
+ recordPhotoFlight(edition:Edition,leg:number){
+  const progress=this.data.photoFlights??={};
+  const previous=progress[edition.id]??0;
+  if(previous===2||leg!==previous+1)return false;
+  if(leg===1){progress[edition.id]=1;this.note('空中画报 · '+edition.title+' · 首张已收录');return false;}
+  progress[edition.id]=2;
+  this.workshop.reward('tourism',0,10,0,false);
+  // Store the two-shot issue and first-publication fee in a single desktop snapshot.
+  try{if(this.storage)commitProgress(this.storage,{[journalKey]:JSON.stringify(this.data),[workshopKey]:JSON.stringify(this.workshop.snapshot())});}catch{}
+  this.note('空中画报 · '+edition.title+' · 稿酬 250 航空币');
+  return true;
+ }
  recordActivityPhoto(framed:boolean,companion:boolean){
   this.photo();
   if(this.active?.id!=='sunset-card'||this.active.observed)return;
@@ -178,7 +192,20 @@ export class FlightJournal {
  readonly jobs:AviationJob[]=[{id:'hotel-scenic',aircraft:'m5',from:'hotel',to:'hotel',title:'酒店晨风观光',detail:'在花园酒店接客，低速飞临珊瑚浅海，再返回酒店。乘客可能提出取景请求，可接受或跳过；保持平稳能获得更高评价。',stops:[{island:'coral',name:'珊瑚浅海观景',altitude:120,maxKmh:145},{island:'hotel',name:'酒店返航观景',altitude:110,maxKmh:145}]}, ...clubActivities,...commissions,...storyJobs,...aircraftJobs,...reputationContracts,this.charter];
  landing(sink:number,bank:number){this.assessment.landing(sink,bank);const angle=Math.abs(bank)*180/Math.PI;const grade=sink<1&&angle<4?'轻柔着水':sink<2&&angle<8?'平稳着水':'着水成功';const text=grade+' · 下沉 '+sink.toFixed(1)+' m/s · 坡度 '+Math.round(angle)+'°';this.note(text);return text;}
  data=empty();active?:{id:string;observed:boolean};private saveTime=0;private previous?:{x:number;z:number};private storage?:Pick<Storage,'getItem'|'setItem'>;
- constructor(storage?:Pick<Storage,'getItem'|'setItem'>){this.workshop=new Workshop(storage);try{this.storage=storage??progressStorage();const v=JSON.parse(this.storage?.getItem(journalKey)??'null');if(v?.version===1){this.data.discoveries=Array.isArray(v.discoveries)&&v.discoveries.includes('cove-logbook')?['cove-logbook']:[];this.data.mail={};for(const id of ['post','return-post']){const m=v.mail?.[id];if(m&&['departure','cruise','approach'].includes(m.phase)&&['unseen','offered','accepted','declined','completed'].includes(m.event))this.data.mail[id]={phase:m.phase,event:m.event};}this.data.storyEvents={};for(const j of storyJobs){const state=v.storyEvents?.[j.id];if(state==='accepted'||state==='declined'||state==='completed')this.data.storyEvents[j.id]=state;}this.data.storyProgress={};for(const j of storyJobs){const n=v.storyProgress?.[j.id];if(Number.isInteger(n)&&n>=0&&n<j.steps.length)this.data.storyProgress[j.id]=n;}const ids=islands.map(d=>d.id);for(const key of ['visited','docked','completed'] as const)this.data[key]=Array.isArray(v[key])?[...new Set<string>(v[key].filter((s:unknown)=>typeof s==='string'&&(key==='completed'?[...this.jobs.map(c=>c.id),'secret','rescue','passengers','escort-flyingboat','m5-garden','story-rw-1','story-rw-2','story-rw-3']:ids).includes(s)))]:[];this.data.entries=Array.isArray(v.entries)?v.entries.filter((s:unknown)=>typeof s==='string'&&s.length<180).slice(-40):[];for(const key of ['airSeconds','distance','photos'] as const)this.data[key]=Number.isFinite(v[key])?Math.max(0,Math.min(1e8,v[key])):0;if(Array.isArray(v.recordCommissions))this.data.recordCommissions=this.data.completed.filter(id=>v.recordCommissions.includes(id));this.data.replays=Array.isArray(v.replays)?this.data.completed.filter(id=>v.replays.includes(id)):[];this.data.bestScores={};for(const job of this.jobs){const score=v.bestScores?.[job.id];if(Number.isInteger(score)&&score>=0&&score<=100)this.data.bestScores[job.id]=score;}this.data.raceWinner=v.raceWinner===true;this.data.livery=v.livery==='azure'||v.livery==='ivory'?v.livery:'original';if(!this.unlocked(this.data.livery))this.data.livery='original';}}catch{}}
+ constructor(storage?:Pick<Storage,'getItem'|'setItem'>){this.workshop=new Workshop(storage);try{this.storage=storage??progressStorage();const v=JSON.parse(this.storage?.getItem(journalKey)??'null');if(v?.version===1){
+  if(Array.isArray(v.islandNotes))this.data.islandNotes=islandNotes.filter(n=>v.islandNotes.includes(n.key)).map(n=>n.key);
+  this.data.photoFlights={};
+  for(const {id} of editions){
+   const leg=v.photoFlights?.[id];
+   if(leg===1||leg===2)this.data.photoFlights[id]=leg;
+  }
+  this.data.discoveries=Array.isArray(v.discoveries)&&v.discoveries.includes('cove-logbook')?['cove-logbook']:[];this.data.mail={};for(const id of ['post','return-post']){const m=v.mail?.[id];if(m&&['departure','cruise','approach'].includes(m.phase)&&['unseen','offered','accepted','declined','completed'].includes(m.event))this.data.mail[id]={phase:m.phase,event:m.event};}this.data.storyEvents={};for(const j of storyJobs){const state=v.storyEvents?.[j.id];if(state==='accepted'||state==='declined'||state==='completed')this.data.storyEvents[j.id]=state;}this.data.storyProgress={};for(const j of storyJobs){const n=v.storyProgress?.[j.id];if(Number.isInteger(n)&&n>=0&&n<j.steps.length)this.data.storyProgress[j.id]=n;}const ids=islands.map(d=>d.id);for(const key of ['visited','docked','completed'] as const)this.data[key]=Array.isArray(v[key])?[...new Set<string>(v[key].filter((s:unknown)=>typeof s==='string'&&(key==='completed'?[...this.jobs.map(c=>c.id),'secret','rescue','passengers','escort-flyingboat','m5-garden','story-rw-1','story-rw-2','story-rw-3']:ids).includes(s)))]:[];this.data.entries=Array.isArray(v.entries)?v.entries.filter((s:unknown)=>typeof s==='string'&&s.length<180).slice(-40):[];for(const key of ['airSeconds','distance','photos'] as const)this.data[key]=Number.isFinite(v[key])?Math.max(0,Math.min(1e8,v[key])):0;if(Array.isArray(v.recordCommissions))this.data.recordCommissions=this.data.completed.filter(id=>v.recordCommissions.includes(id));this.data.replays=Array.isArray(v.replays)?this.data.completed.filter(id=>v.replays.includes(id)):[];this.data.bestScores={};for(const job of this.jobs){const score=v.bestScores?.[job.id];if(Number.isInteger(score)&&score>=0&&score<=100)this.data.bestScores[job.id]=score;}this.data.raceWinner=v.raceWinner===true;this.data.livery=v.livery==='azure'||v.livery==='ivory'?v.livery:'original';if(!this.unlocked(this.data.livery))this.data.livery='original';}}catch{}}
+ logObservation(n:Note){
+  const records=this.data.islandNotes??=[];
+  if(records.includes(n.key))return;
+  records.push(n.key);
+  this.note(n.name+' · '+n.title);this.persist();
+ }
  persist(){try{this.storage?.setItem(journalKey,JSON.stringify(this.data));}catch{}}
  private note(text:string){this.data.entries.push(new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date())+' · '+text);this.data.entries=this.data.entries.slice(-40);this.persist();}
  unlocked(id:string){return id==='original'||id==='azure'&&this.data.visited.length>=3||id==='ivory'&&((this.data.recordCommissions??this.data.completed).length>=2||this.data.raceWinner);}

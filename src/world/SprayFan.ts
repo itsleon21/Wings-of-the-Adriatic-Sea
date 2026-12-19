@@ -4,8 +4,9 @@ import * as T from 'three';
  * velocities when the hull turns, so the fan separates naturally on liftoff. */
 export class SprayFan {
  readonly mesh:T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>;
- private sections:{x:number;y:number;z:number;vx:number;vz:number;sideX:number;sideZ:number;lift:number;age:number;phase:number;left:number;right:number}[]=[];
+ private sections:{x:number;portY:number;starboardY:number;z:number;vx:number;vz:number;sideX:number;sideZ:number;lift:number;age:number;phase:number;left:number;right:number}[]=[];
  private elapsed=0;
+ private phase=0;
  private active=false;
  private positions=new Float32Array(48*6*3);
  private coords=new Float32Array(48*6*3);
@@ -18,22 +19,38 @@ export class SprayFan {
   }
   geometry.setAttribute('sprayCoord',new T.BufferAttribute(this.coords,3).setUsage(T.DynamicDrawUsage));
   geometry.setIndex(indices);
-  this.mesh=new T.Mesh(geometry,new T.MeshStandardMaterial({color:0xadd0ce,roughness:.25,metalness:0,
-   transparent:true,opacity:.48,side:T.DoubleSide,depthWrite:false}));
+  // Keep the vertex layout identical for warmup and the first wet run.
+  geometry.setAttribute('normal',new T.BufferAttribute(new Float32Array(this.positions.length),3).setUsage(T.DynamicDrawUsage));
+  this.mesh=new T.Mesh(geometry,new T.MeshStandardMaterial({color:0xadd0ce,roughness:.86,metalness:0,
+   transparent:true,opacity:.32,side:T.DoubleSide,depthWrite:false}));
   this.mesh.material.onBeforeCompile=shader=>{
    shader.vertexShader='attribute vec3 sprayCoord;varying vec3 sprayUV;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n sprayUV=sprayCoord;');
-   shader.fragmentShader='varying vec3 sprayUV;\n'+shader.fragmentShader.replace('#include <alphamap_fragment>',`#include <alphamap_fragment>
+   shader.fragmentShader=`varying vec3 sprayUV;
+   float sprayHash(vec2 p){
+    vec3 h=fract(p.xyx*vec3(.1031,.1030,.0973));
+    h+=dot(h,h.yzx+33.33);
+    return fract((h.x+h.y)*h.z);
+   }
+   float sprayNoise(vec2 p){
+    vec2 i=floor(p),f=fract(p);
+    f=f*f*(3.-2.*f);
+    return mix(mix(sprayHash(i),sprayHash(i+vec2(1,0)),f.x),
+               mix(sprayHash(i+vec2(0,1)),sprayHash(i+vec2(1)),f.x),f.y);
+   }
+   `+shader.fragmentShader.replace('#include <alphamap_fragment>',`#include <alphamap_fragment>
     float across=sprayUV.x,age=sprayUV.y,phase=sprayUV.z;
-    float filament=.5+.5*sin(phase*4.3+across*14.+sin(phase*2.1-across*7.));
-    float holes=smoothstep(.1,.82,filament+.25*cos(phase*8.7+across*26.));
-    float lip=sin(across*3.14159);
-    diffuseColor.a*=lip*(1.-smoothstep(.16,.53,age))*mix(.09,1.,holes);
+    vec2 uv=vec2(phase*.86+age*1.3,across*4.);
+    float foam=.68*sprayNoise(uv)+.32*sprayNoise(uv*3.7);
+    float breakup=smoothstep(.14,.62,foam-.32*age-.19*across);
+    float edge=smoothstep(0.,.13,across)*(1.-smoothstep(.52,1.,across));
+    diffuseColor.a*=smoothstep(0.,.045,age)*edge*(1.-smoothstep(.10,.52,age))*breakup;
     if(diffuseColor.a<.015)discard;`);
   };
   this.mesh.name='Aerated water thrown from the chines';
+  this.mesh.material.forceSinglePass=true;
   this.mesh.frustumCulled=false;
  }
- reset(){this.sections.length=0;this.active=false;this.elapsed=0;this.mesh.visible=false;}
+ reset(){this.sections.length=0;this.active=false;this.elapsed=0;this.phase=0;this.mesh.visible=false;}
  update(dt:number,x:number,z:number,heading:number,speed:number,onWater:boolean,span:number,fore:number,
   impact:number,left:number,right:number,heightAt:(x:number,z:number)=>number){
   const flowing=onWater&&speed>5;
@@ -42,12 +59,14 @@ export class SprayFan {
   for(const s of this.sections)s.age+=dt;
   while(this.sections.length&&this.sections[this.sections.length-1].age>.60)this.sections.pop();
   this.elapsed+=dt;
+  if(flowing)this.phase+=speed*dt;
   if(flowing&&this.elapsed>=.027){
    this.elapsed%=.027;
    const sx=Math.cos(heading),sz=-Math.sin(heading),fx=sz,fz=-sx;
    const px=x+fx*fore,pz=z+fz*fore;
-   this.sections.unshift({x:px,y:heightAt(px,pz),z:pz,vx:fx*speed*.51,vz:fz*speed*.51,sideX:sx,sideZ:sz,
-    lift:Math.min(4.8,.055*speed+impact*2.7),age:0,phase:px*.93+pz*.71,left,right});
+   this.sections.unshift({x:px,z:pz,
+    portY:heightAt(px-sx*span,pz-sz*span),starboardY:heightAt(px+sx*span,pz+sz*span),vx:fx*speed*.51,vz:fz*speed*.51,sideX:sx,sideZ:sz,
+    lift:Math.min(4.8,.055*speed+impact*2.7),age:0,phase:this.phase,left,right});
   }
   const g=this.mesh.geometry;
   this.mesh.visible=this.sections.length>1;
@@ -57,20 +76,25 @@ export class SprayFan {
    for(let side=0;side<2;side++)for(let j=0;j<3;j++){
     const u=j*.5,sign=side?1:-1;
     const wet=side?s.right:s.left;
-    const spread=wet*s.lift*(1+.24*Math.sin(s.phase+side))*age;
-    const offset=sign*(span+spread*(.6+2.7*u));
+    const spread=wet*s.lift*(1+.13*Math.sin(s.phase*.51+side))*age;
+    const offset=sign*(span+spread*(.73+2.22*u));
     const k=(i*6+side*3+j)*3;
     this.coords[k]=u;this.coords[k+1]=age;this.coords[k+2]=s.phase+sign*1.37;
     this.positions[k]=s.x+s.vx*age+s.sideX*offset;
     this.positions[k+2]=s.z+s.vz*age+s.sideZ*offset;
     const load=wet;
-    this.positions[k+1]=s.y+.04+(s.lift*(.3+u*1.7)*load-4.905*age)*age;
+    this.positions[k+1]=(side?s.starboardY:s.portY)+.04+(s.lift*(.30+u*1.08)*load-4.905*age)*age;
 
    }
   }
   g.setDrawRange(0,(this.sections.length-1)*24);
   g.attributes.position.needsUpdate=true;
   g.attributes.sprayCoord.needsUpdate=true;
+  // computeVertexNormals visits all indices, including retired sections
+  // outside drawRange. Collapse the unused rows to avoid stray highlights.
+  const end=this.sections.length*18;
+  this.positions.fill(0,end);
+  if(end<this.positions.length)this.positions.copyWithin(end,end-18,end);
   g.computeVertexNormals();
  }
 }

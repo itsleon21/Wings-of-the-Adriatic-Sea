@@ -11,10 +11,17 @@ export type PlantSpecies=typeof plantSpecies[number];
 const treeSpecies=new Set<PlantSpecies>(['cypress','olive','holm-oak','tamarisk','stone-pine','aleppo-pine','carob','fig','poplar','strawberry-tree']);
 interface PlantInstance {x:number;y:number;z:number;sx:number;sy:number;sz:number;angle:number;color:number;axis?:T.Vector3}
 /** Adriatic evergreen woodland, silver olive groves, salt-tolerant scrub and flowering verges. */
-export function addMediterraneanPlants(root:T.Group,occupied:(x:number,z:number,padding?:number)=>boolean,onView?:(update:(position:T.Vector3)=>void)=>void){
+export function addMediterraneanPlants(root:T.Group,occupied:(x:number,z:number,padding?:number)=>boolean,onView?:(update:(position:T.Vector3,scale?:number)=>void)=>void,reflect?:(close:T.Group,distant:T.Group)=>void,shade?:(id:string,x:number,z:number,r:number,tall:boolean)=>void){
  const batches=new Map<PlantSpecies|'trunk',PlantInstance[]>();for(const id of[...plantSpecies,'trunk'] as const)batches.set(id,[]);
+ // Instances are already generated island by island. Remember those ranges
+ // so a distant island cannot extend the bounds of a nearby grove.
+ const groves=islands.map(island=>({
+  island,close:new T.Group(),distant:new T.Group(),end:new Map<string,number>(),
+  silhouettes:{crown:[] as PlantInstance[],trunk:[] as PlantInstance[],cypress:[] as PlantInstance[]}
+ }));
  const counts:Record<string,Partial<Record<PlantSpecies,number>>>={};
- for(const d of islands){
+ for(const {island:d,end} of groves){
+  const under=random(d.seed+3957);
   const rng=random(d.seed+1701);counts[d.id]={};
   for(const species of plantSpecies){
    const coral=d.id==='coral',forest=d.id==='pine',settled=d.id==='harbor'||d.id==='town';
@@ -41,11 +48,41 @@ export function addMediterraneanPlants(root:T.Group,occupied:(x:number,z:number,
      if(rng()>density+(d.id==='town'?.16:.06))continue;
     }
     const y=terrainSurfaceHeight(d,x,z),angle=rng()*Math.PI*2,batch=batches.get(species)!;
+    // One-sided colonies follow the ground at the edge of the canopy.
+    // Independent seed keeps the original trees and flight clearances stable.
+    if(tree&&under()<.73){
+     const side=under()*Math.PI*2,total=3+Math.floor(under()*6);
+     for(let j=0;j<total;j++){
+      const a=side+(under()-.5)*2.4,r=2+under()*8;
+      const u=x+Math.cos(a)*r,v=z+Math.sin(a)*r;
+      const bush=terrainSurfaceHeight(d,u,v),size=.75+under()*2.6;
+      if(bush<2||Math.abs(bush-y)>r*.54||occupied(u,v,size+1)||inTakeoffChannel(d,u,v,30))continue;
+      const speciesId=j%3===0?'rosemary':'mastic';
+      batches.get(speciesId)!.push({x:u,y:bush+size*.22,z:v,sx:size,sy:size*(.42+under()*.24),sz:size*.78,angle:a,
+       color:[0x4c6636,0x748049,0x536437,0x889567,0x394e2d][Math.floor(under()*5)]});
+      shade?.(d.id,u,v,size*1.32,false);
+     }
+    }
+    if(species==='juniper'||species==='mastic'){
+     // Ground-hugging scrub forms broken drifts between larger trees.
+     const count=3+Math.floor(under()*6);
+     for(let j=0;j<count;j++){
+      const a=angle+j*2.4,r=2+under()*10;
+      const u=x+Math.cos(a)*r,v=z+Math.sin(a)*r;
+      const bush=terrainSurfaceHeight(d,u,v),size=1.2+under()*2.8;
+      if(bush<2.1||Math.abs(bush-y)>r*.5||occupied(u,v,size+1)||inTakeoffChannel(d,u,v,30))continue;
+      batch.push({x:u,y:bush+size*.26,z:v,sx:size,sy:size*.58,sz:size*.81,angle:a,color:j%3===0?0x849044:0x486544});
+      shade?.(d.id,u,v,size*1.45,false);
+     }
+    }
+    if(!tree)shade?.(d.id,x,z,2.2,false);
     if(species==='cypress'){
+     shade?.(d.id,x,z,4,true);
      const height=13+rng()*12,radius=1.5+rng()*1.2;
      batch.push({x,y:y+height*.13,z,sx:radius,sy:height*.87,sz:radius,angle,color:0x34513c});
      batches.get('trunk')!.push({x,y:y+height*.19,z,sx:.32,sy:height*.38,sz:.32,angle,color:0x77674f});
     }else if(species==='poplar'){
+     shade?.(d.id,x,z,4.5,true);
      const height=12+rng()*7;
      batches.get('trunk')!.push({x,y:y+height*.37,z,sx:.38,sy:height*.74,sz:.38,angle,color:0x807965});
      for(let tier=0;tier<3;tier++){
@@ -54,6 +91,7 @@ export function addMediterraneanPlants(root:T.Group,occupied:(x:number,z:number,
      }
     }else if(tree){
      const olive=species==='olive',salt=species==='tamarisk',umbrella=species==='stone-pine',aleppo=species==='aleppo-pine',fig=species==='fig',carob=species==='carob',arbutus=species==='strawberry-tree',height=arbutus?5+rng()*3:salt?5+rng()*4:olive||fig?7+rng()*5:umbrella||aleppo?14+rng()*9:10+rng()*7,radius=arbutus?2.4+rng()*1.4:salt?3+rng()*2:olive?3.5+rng()*2:umbrella?7+rng()*4:carob?5+rng()*3:4+rng()*2.6;
+     shade?.(d.id,x,z,radius*1.45,height>11);
      const trunk=batches.get('trunk')!,bark=olive?0x766e59:0x75634b;
      const foot=new T.Vector3(x,y-.14,z);
      const fork=new T.Vector3(x+Math.sin(angle)*height*.09,y+height*.64,z+Math.cos(angle)*height*.06);
@@ -64,13 +102,16 @@ export function addMediterraneanPlants(root:T.Group,occupied:(x:number,z:number,
       const axis=tip.clone().sub(base),length=axis.length(),center=base.clone().lerp(tip,.5);
       trunk.push({x:center.x,y:center.y,z:center.z,sx:width,sy:length,sz:width,angle,color:bark,axis:axis.normalize()});
      };
-     limb(foot,fork,olive?.48:height*.031);
+     const bend=foot.clone().lerp(fork,.46);
+     bend.x+=Math.cos(angle)*(olive?.81:.28);bend.z-=Math.sin(angle)*(olive?.62:.22);
+     limb(foot,bend,olive?.55:height*.036);
+     limb(bend,fork,olive?.35:height*.025);
      const lobes=umbrella?4+Math.floor(rng()*3):aleppo?5:4;
      for(let lobe=0;lobe<lobes;lobe++){
       const a=lobe*Math.PI*2/lobes+angle+(rng()-.5)*.55,reach=radius*(.32+rng()*.57);
       const tip=new T.Vector3(fork.x+Math.cos(a)*reach,y+height*(umbrella?.91:aleppo?.65+lobe*.064:.76)+(rng()-.5)*height*.11,fork.z+Math.sin(a)*reach);
       const canopyDepth=height*(umbrella?.13:aleppo?.19:fig?.23:olive?.23:.30);
-      const branchBase=fork.clone().lerp(foot,(aleppo?.40:.22)*lobe/lobes);
+      const branchBase=fork.clone().lerp(bend,(aleppo?.72:.42)*lobe/lobes);
       const joint=tip.clone().add(new T.Vector3(0,-canopyDepth*.19,0));
       if(umbrella){
        const elbow=branchBase.clone().lerp(joint,.63);
@@ -78,6 +119,13 @@ export function addMediterraneanPlants(root:T.Group,occupied:(x:number,z:number,
        limb(branchBase,elbow,height*.021);
        limb(elbow,joint,height*.013);
       }else limb(branchBase,joint,height*(.012+rng()*.005));
+      if(aleppo||olive||umbrella){
+       const twig=joint.clone().lerp(branchBase,.29);
+       twig.x+=Math.sin(a)*radius*.38;twig.z-=Math.cos(a)*radius*.38;
+       twig.y-=canopyDepth*.32;
+       limb(joint,twig,height*.008);
+       batch.push({x:twig.x,y:twig.y,z:twig.z,sx:radius*.34,sy:canopyDepth*.65,sz:radius*.32,angle:a+1.2,color:olive?0x87916a:umbrella?0x3e5a31:0x526936});
+      }
       batch.push({x:tip.x,y:tip.y,z:tip.z,sx:radius*(.46+rng()*.23),sy:canopyDepth,sz:radius*(.45+rng()*.22),angle:a,color:salt?0x698061:olive?0x78856a:umbrella?0x4c6943:aleppo?0x5f7854:carob?0x365b3c:fig?0x60814a:arbutus?0x48664a:0x405b37});
      }
     }else if(species==='juniper'){
@@ -101,6 +149,7 @@ export function addMediterraneanPlants(root:T.Group,occupied:(x:number,z:number,
     placed++;
    }counts[d.id][species]=placed;
   }
+  for(const [key,list] of batches)end.set(key,list.length);
  }
  const dummy=new T.Object3D(),tint=new T.Color(),detailedCrowns:T.InstancedMesh[]=[];
  for(const [species,instances] of batches){
@@ -125,13 +174,64 @@ export function addMediterraneanPlants(root:T.Group,occupied:(x:number,z:number,
    }
    geo.setAttribute('color',new T.BufferAttribute(shades,3));
   }
-  const mesh=new T.InstancedMesh(geo,new T.MeshStandardMaterial({color:0xffffff,roughness:1,vertexColors:!!geo.getAttribute('color')}),instances.length);
+  let start=0;
+  for(const grove of groves){
+   const end=grove.end.get(species)!;
+   if(end<=start)continue;
+   const mesh=plantBatch(geo,instances,start,end);
+   mesh.material.userData.leafy=species!=='trunk';
+   mesh.name=`Mediterranean vegetation / ${species}`;
+   mesh.castShadow=species!=='lavender'&&species!=='reed'&&species!=='broom';
+   grove.close.add(mesh);
+   if(species!=='trunk'&&species!=='cypress'&&treeSpecies.has(species))detailedCrowns.push(mesh);
+   const proxy=grove.silhouettes[species==='trunk'||species==='cypress'?species:'crown'];
+   for(let i=start;i<end;i++){
+    const v=instances[i];
+    if(species==='reed'||(species==='trunk'?v.sx<.32:Math.max(v.sx,v.sy)<1.3))continue;
+    proxy.push(v);
+   }
+   start=end;
+  }
+ }
+ function plantBatch(geometry:T.BufferGeometry,list:PlantInstance[],start:number,end:number){
+  const mesh=new T.InstancedMesh(geometry,new T.MeshStandardMaterial({color:0xffffff,roughness:1,vertexColors:geometry.hasAttribute('color')}),end-start);
   const up=new T.Vector3(0,1,0);
-  instances.forEach((v,i)=>{dummy.position.set(v.x,v.y,v.z);if(v.axis)dummy.quaternion.setFromUnitVectors(up,v.axis);else dummy.rotation.set(0,v.angle,0);dummy.scale.set(v.sx,v.sy,v.sz);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);tint.setHex(v.color).multiplyScalar(.85+(i%9)*.035);mesh.setColorAt(i,tint);});
-  mesh.name=`Mediterranean vegetation / ${species}`;mesh.castShadow=species!=='lavender'&&species!=='reed'&&species!=='broom';mesh.receiveShadow=true;mesh.computeBoundingSphere();root.add(mesh);
-  if(species!=='trunk'&&species!=='cypress'&&treeSpecies.has(species))detailedCrowns.push(mesh);
+  for(let i=start;i<end;i++){
+   const v=list[i];dummy.position.set(v.x,v.y,v.z);
+   if(v.axis)dummy.quaternion.setFromUnitVectors(up,v.axis);else dummy.rotation.set(0,v.angle,0);
+   dummy.scale.set(v.sx,v.sy,v.sz);dummy.updateMatrix();mesh.setMatrixAt(i-start,dummy.matrix);
+   tint.setHex(v.color).multiplyScalar(.85+(i%9)*.035);mesh.setColorAt(i-start,tint);
+  }
+  mesh.receiveShadow=true;mesh.computeBoundingSphere();
+  return mesh;
+ }
+ // A lobe keeps its original centre, orientation and species colour. Only
+ // subpixel twigs and blossoms drop out. No vertex buffer changes mid-flight.
+ const forms={
+  crown:new T.IcosahedronGeometry(.99,0),
+  trunk:new T.CylinderGeometry(.56,1,1,4,1,true),
+  cypress:new T.LatheGeometry([[0,0],[.89,.22],[.91,.46],[.57,.75],[0,1]].map(([x,y])=>new T.Vector2(x,y)),6)
+ };
+ for(const {island,close,distant,silhouettes} of groves){
+  close.name=island.id+' / woodland';distant.name=island.id+' / distant woodland';
+  distant.visible=false;
+  for(const type of ['crown','trunk','cypress'] as const){
+   const list=silhouettes[type];if(!list.length)continue;
+   const mesh=plantBatch(forms[type],list,0,list.length);
+   mesh.name=distant.name+' / '+type;mesh.castShadow=true;distant.add(mesh);
+  }
+  root.add(close,distant);
+  reflect?.(close,distant);
  }
  const updateCanopy=addCanopyDetails(root,detailedCrowns);
- if(updateCanopy)onView?.(updateCanopy);
+ onView?.((eye,scale=1)=>{
+  for(const {close,distant,island:d} of groves){
+   const reach=Math.max(d.rx,d.rz)+(close.visible?1300:1100)*Math.max(1,scale);
+   const x=eye.x-d.x,y=Math.max(0,eye.y-d.height),z=eye.z-d.z;
+   close.visible=x*x+y*y+z*z<reach*reach;
+   distant.visible=!close.visible;
+  }
+  updateCanopy?.(eye);
+ });
  return counts;
 }

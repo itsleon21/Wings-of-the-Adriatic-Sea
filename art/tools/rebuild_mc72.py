@@ -232,7 +232,7 @@ def foil(mesh,span_rows,profile,sign,section_part,hinge,tail=False):
             fraction=(zz-z(lead))/(z(back)-z(lead))
             # Pressed brass skin replaces upper wing faces. Leave the outlines,
             # hinge and access strips in lacquer.
-            return BRASS if 71<span<683 and .06<fraction<.855 and not any(a<span<b for a,b in [(233,238),(412,417),(551,556)]) else PAINT
+            return BRASS if 122<span<551 and .12<(CHORD[j]+CHORD[j+1])*.5<.68 and not any(a<span<b for a,b in [(233,238),(412,417),(551,556)]) else PAINT
         mesh.grid(rows,material,flip=flip,uv=lambda i,j:(span_rows[i]/profile[-1,0],CHORD[j]))
         if not lower:
             upper=rows
@@ -340,10 +340,7 @@ def racing_float(fittings):
                 rows.append([(side*width(breadth)*fraction,level(a+(b-a)*v),float_z(s)) for fraction,v in contour])
             def panel(i,j):
                 if bottom:return 8  # original light-coloured keel enamel
-                mid=(stations[i]+stations[i+1])*.5
-                limit=11 if mid<590 else 8
-                if j<limit and any(a<=mid<=b for a,b in banks):
-                    return fittings if any(h<=mid<h+1.6 for h in headers) else BRASS
+                # Preserve the original panel spacing under red lacquer.
                 return PAINT
             surface.grid(rows,panel,flip=side<0,uv=lambda i,j:(stations[i]/1034,j/(len(contour)-1)))
             for i in (0,-1):
@@ -403,6 +400,9 @@ def build(path):
     tailpaint=material('MC72 vermilion rudder dope',[.48,.035,.018])
     cooler=material('MC72 bronze belly oil radiator',[.26,.16,.075])
     doc['materials'][cooler]['pbrMetallicRoughness'].update(metallicFactor=.68,roughnessFactor=.45)
+    doc['materials'][BRASS]['pbrMetallicRoughness']['baseColorFactor']=[.36,.219,.084,1]
+    deck=next(m for m in doc['materials'] if m['name']=='MC72 float deck fittings')
+    deck['pbrMetallicRoughness'].update(baseColorFactor=[.25,.26,.27,1],roughnessFactor=.38)
     def assign(name,surface,origin=(0,0,0)):
         if name not in nodes:
             node=dict(name=name,mesh=len(doc['meshes']));nodes[name]=node

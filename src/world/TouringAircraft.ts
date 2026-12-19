@@ -1,34 +1,18 @@
+import {fitTailLight} from '../rendering/RedwingFinish.ts';
+import {fleetFittings} from '../rendering/FleetFittings.ts';
 import {prepareAircraftMeshes} from '../rendering/AircraftSurface.ts';
 import {createPropellerDisc,type PropellerLight} from '../aircraft/PropellerDisc.ts';
 import {propellerBlur,propellerVisualAdvance} from '../aircraft/PropellerDynamics.ts';
-import {safeShipWater} from './HarborNavigation.ts';
+import {flightStops,services,turnRadius,type Runway} from './FlightLanes.ts';
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {dayCycleSeconds} from '../rendering/TimeOfDay.ts';
-import {harborRoutePoint,mooringSites} from './Moorings.ts';
+
 
 import {boatplaneHulls} from './HullContact.ts';
 
-const services=[
- {id:'s56',ports:['harbor','hotel'],harborOffset:-72,harborStart:330,speed:30,cruiseSpeed:37,altitude:82,scale:1.24,waterline:boatplaneHulls.s56.waterline*1.24},
- {id:'fba17',ports:['harbor','coral','pine'],harborOffset:62,harborStart:320,speed:32,cruiseSpeed:72,altitude:104,scale:1.52,waterline:boatplaneHulls.fba17.waterline*1.52},
- {id:'parasol',ports:['harbor','town'],harborOffset:-12,harborStart:425,speed:30,cruiseSpeed:37,altitude:116,scale:1.37,waterline:boatplaneHulls.parasol.waterline*1.37},
-] as const;
-const turnRadius=20;
 const runwayLength=850;
 const smooth=T.MathUtils.smoothstep;
-
-function runway(id:string,baseOffset:number,baseStart:number,offset=0,advance=0){
- const berth=harborRoutePoint(id,0,0),out=harborRoutePoint(id,0,100);
- const outward=new T.Vector3(out.x-berth.x,0,out.z-berth.z).normalize();
- const across=new T.Vector3(outward.z,0,-outward.x);
- const start=id==='harbor'?baseStart:id==='pine'?100:165;
- const center=new T.Vector3(berth.x,0,berth.z).addScaledVector(outward,start+advance)
-  .addScaledVector(across,offset+(id==='harbor'?baseOffset:id==='pine'?-40:0));
- const point=(distance:number,offset:number)=>center.clone().addScaledVector(outward,distance).addScaledVector(across,offset);
- return {id,outward,across,point};
-}
-type Runway=ReturnType<typeof runway>;
 
 function buildLeg(from:Runway,to:Runway){
  const departure=from.point(runwayLength,-turnRadius),arrival=to.point(runwayLength,turnRadius);
@@ -47,28 +31,6 @@ const flatSea=()=>0;
 type WaveHeight=(x:number,z:number,secondsBehind:number)=>number;
 const stopMinutes=30;
 const stopSeconds=stopMinutes*secondsPerHour/60;
-const taxiBerths=[[50,-48],[36,35],[62,35]] as const;
-
-// Fit both approaches together so the parked heading also leads into departure.
-function dockTracks(runway:Runway,index=0){
- const jetty=mooringSites.find(site=>site.id===runway.id)!;
- const base=runway.id==='harbor';
- const [along,side]=base?taxiBerths[index]:runway.id==='pine'?[jetty.length+20,-30]:[jetty.length,-34];
- const arrival=runway.point(0,turnRadius),departure=runway.point(0,-turnRadius);
- for(const shift of [0,12,25,40,60,85]){
-  const dock=new T.Vector3(jetty.shoreX+(along+shift)*jetty.dx+side*jetty.dz,0,
-   jetty.shoreZ+(along+shift)*jetty.dz-side*jetty.dx);
-  for(const angle of [0,180,45,-45,90,-90,135,-135]){
-   const tangent=new T.Vector3(jetty.dx,0,jetty.dz).applyAxisAngle(new T.Vector3(0,1,0),angle*Math.PI/180);
-   for(const reach of [45,75,110,150]){
-    const inbound=new T.CubicBezierCurve3(arrival,arrival.clone().addScaledVector(runway.outward,-reach),dock.clone().addScaledVector(tangent,-reach),dock);
-    const outbound=new T.CubicBezierCurve3(dock,dock.clone().addScaledVector(tangent,reach),departure.clone().addScaledVector(runway.outward,-reach),departure);
-    if([inbound,outbound].every(path=>path.getSpacedPoints(Math.ceil(path.getLength()/4)).every(p=>safeShipWater(p.x,p.z,13))))return {inbound,outbound};
-   }
-  }
- }
- return undefined;
-}
 function taxiPace(path:T.CubicBezierCurve3,d:number,departing:boolean){
  const length=path.getLength(),t=Math.min(1,d/length);
  const span=Math.min(6,length-d);
@@ -110,18 +72,14 @@ interface TouringPropeller{
 }
 
 export class TouringAircraft{
+ readonly tailNight={value:0};
+ bands:readonly import('../rendering/WeatherConfig.ts').RainCell[]=[];
+ front?:import('../rendering/WeatherConfig.ts').RainCell;
+ escortActive=false;
  readonly root=new T.Group();
  readonly skySpecular={value:1};
  private planes=services.map((service,index)=>{
-  const stops=service.ports.map(id=>{
-   for(const advance of [0,100,200,350])for(const offset of [0,-60,60,-120,120,-200,200]){
-    const port=runway(id,service.harborOffset,service.harborStart,offset,advance);
-    if(![-turnRadius,turnRadius].every(side=>Array.from({length:71},(_,i)=>port.point(i*5,side)).every(p=>safeShipWater(p.x,p.z,13))))continue;
-    const tracks=dockTracks(port,index);
-    if(tracks)return {port,tracks};
-   }
-   throw new Error('No clear flying boat runway: '+id+' '+index);
-  });
+  const stops=flightStops[index];
   const ports=stops.map(stop=>stop.port);
   const legs=ports.map((port,i)=>buildLeg(port,ports[(i+1)%ports.length]));
   const {outbound:outboundTaxi,inbound:inboundTaxi}=stops[0].tracks;
@@ -144,7 +102,7 @@ export class TouringAircraft{
    [...docks.values()].reduce((sum,dock)=>sum+stopSeconds+taxiSeconds(dock.inbound,false)+taxiSeconds(dock.outbound,true),0);
   return {service,group,legs,chartRoutes,cycleSeconds,outboundTaxi,inboundTaxi,docks,leg:0,distance:0,
    phase:'parked' as 'parked'|'outboundTaxi'|'flight'|'turn'|'dockStop'|'inboundTaxi'|'dockInbound'|'dockOutbound',
-   stopRemaining:0,speed:0,pitch:0,bank:0,yaw:NaN,rotor:0,rotorAngle:0,closeDetail:false,closeFittings:false,
+   holdBudget:0,weatherHold:false,stopRemaining:0,speed:0,pitch:0,bank:0,yaw:NaN,rotor:0,rotorAngle:0,closeDetail:false,closeFittings:false,
    position:new T.Vector3(),previousPosition:new T.Vector3(),
    orientation:new T.Quaternion(),previousOrientation:new T.Quaternion(),
    near:[] as T.Object3D[],far:[] as T.Object3D[],fittings:undefined as T.Object3D|undefined,props:[] as TouringPropeller[]};
@@ -178,7 +136,9 @@ export class TouringAircraft{
   this.installModel(plane,scene);
  }));}
  private installModel(plane:(typeof this.planes)[number],scene:T.Group){
-  prepareAircraftMeshes(scene,false,4,this.skySpecular);
+  prepareAircraftMeshes(scene,false,4,this.skySpecular,plane.service.id);
+  fleetFittings(scene,plane.service.id);
+  fitTailLight(scene,this.tailNight);
   plane.fittings=scene.getObjectByName('CloseFittings');
   if(plane.fittings)plane.fittings.visible=plane.closeFittings;
   for(const [suffix,nodes] of [['Near',plane.near],['Far',plane.far]] as const){
@@ -248,6 +208,15 @@ export class TouringAircraft{
  private advance(dt:number,hour:number,waveHeight:WaveHeight,secondsBehind=0){
   const workSeconds=(19-hour)*secondsPerHour;
   for(const [index,plane] of this.planes.entries()){
+   if(plane.phase==='parked'||plane.phase==='dockStop'){
+    const next=plane.legs[plane.phase==='parked'?0:plane.leg+1];
+    const blocked=(f:NonNullable<typeof this.front>)=>{
+     const unsafe=(p:T.Vector3)=>Math.hypot(p.x-f.x,p.z-f.z)<f.radius*(plane.weatherHold?1.08:.88);
+     return f.strength>(plane.weatherHold?.35:.59)
+     &&(unsafe(plane.position)||!!next&&(unsafe(next.from.point(0,0))||unsafe(next.to.point(0,0))));
+    };
+    plane.weatherHold=!(index===0&&this.escortActive)&&(!!this.front&&blocked(this.front)||this.bands.some(blocked));
+   }
    if(hour<6||hour>=19){
     // Explicit clock jumps also put the fleet in its overnight berths.
     if(plane.phase!=='parked')plane.yaw=NaN;
@@ -257,7 +226,8 @@ export class TouringAircraft{
     plane.rotor=0;
    }else if(dt>0&&plane.phase==='parked'){
     plane.stopRemaining=Math.max(0,plane.stopRemaining-dt);
-    if(plane.stopRemaining<=1e-8&&hour>=6+index*.08&&workSeconds>plane.cycleSeconds+5){
+    if(!plane.weatherHold&&plane.stopRemaining<=1e-8&&hour>=6+index*.08&&workSeconds>plane.cycleSeconds+5){
+     plane.holdBudget=Math.max(0,workSeconds-plane.cycleSeconds-12);
      plane.phase='outboundTaxi';
     }
    }
@@ -303,7 +273,11 @@ export class TouringAircraft{
     const bankBlend=smooth(d-runwayLength,0,95)*smooth(arrivalStart-d,0,145);
     speed=cruiseSpeedAt(d-runwayLength,leg.cruiseLength,plane.service.speed,plane.service.cruiseSpeed);
     lift=plane.service.altitude-plane.service.waterline;
-    pitch=.018*Math.sin(d*.009)*bankBlend;
+    // Follow vertical displacement with the nose. Blend out before final approach.
+    const heave=plane.service.id==='fba17'?1.6:plane.service.id==='parasol'?3.2:2.4;
+    const phase=d*.006+plane.service.altitude;
+    lift+=heave*bankBlend*(Math.sin(phase)+.28*Math.sin(phase*2.24));
+    pitch=bankBlend*(.016+heave*.006*(Math.cos(phase)+.627*Math.cos(phase*2.24)));
     bank=bankBlend*T.MathUtils.clamp(Math.atan2(turn*speed*speed,35*9.81),-.34,.34);
    }else{
     const remaining=end-d;
@@ -339,12 +313,14 @@ export class TouringAircraft{
    const rate=afloat>.5?.32:.19;
    plane.yaw+=T.MathUtils.clamp(Math.atan2(Math.sin(delta),Math.cos(delta))*blend,-rate*dt,rate*dt);
    plane.pitch+=(pitch-plane.pitch)*blend;
-   plane.bank+=(bank-plane.bank)*blend;
+   const rollInertia=plane.service.id==='fba17'?1.85:plane.service.id==='parasol'?2.45:3.1;
+   plane.bank+=(bank-plane.bank)*-Math.expm1(-dt*(rollInertia+(4-rollInertia)*afloat));
    plane.orientation.setFromEuler(this.attitude.set(plane.pitch,plane.yaw,plane.bank));
 
    const flightPower=d<runwayLength ? .87 : d<arrivalStart ? .65 : .37;
    const power=plane.phase==='flight' ? flightPower : speed>0 ? .21 : 0;
-   const rotorTarget=power>0?14+82*power:0;
+   const rotorCeiling=plane.service.id==='fba17'?151:plane.service.id==='s56'?136:118;
+   const rotorTarget=power>0?16+(rotorCeiling-16)*power:0;
    plane.rotor+=(rotorTarget-plane.rotor)*(1-Math.exp(-dt*1.7));
    if(dt===0)continue;
    if(plane.phase==='outboundTaxi'||plane.phase==='inboundTaxi'){
@@ -363,7 +339,11 @@ export class TouringAircraft{
     }
    }else if(plane.phase==='dockStop'){
     plane.stopRemaining-=dt;
-    if(plane.stopRemaining<=1e-8)plane.phase='dockOutbound';
+    // Spend only the spare time left in this rotation, never the return leg.
+    if(plane.stopRemaining<=1e-8){
+     if(plane.weatherHold&&plane.holdBudget>0)plane.holdBudget-=dt;
+     else plane.phase='dockOutbound';
+    }
    }else if(plane.phase==='turn'){
     const length=Math.PI*turnRadius;
     plane.distance=Math.min(length,d+speed*dt);

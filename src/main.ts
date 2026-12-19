@@ -11,8 +11,20 @@ import './aeroclub.css';
 import './pilot-guide.css';
 import './home.css';
 import './instruments.css';
+import './photo.css';
 import {Game} from './game/Game';
 import {resetJournalRecordsForRelease} from './journey/JournalRecords';
+import {loadCoastAtlas} from './world/CoastalAtlas.ts';
+import {homeMenu,loading,loadingFailed} from './ui/Home';
+import {selectedAircraftId} from './aircraft/AircraftCatalog';
+async function launch(){
+if(!new URLSearchParams(location.search).has('view')){
+ document.querySelector('#app')!.innerHTML='<div class="vignette"></div>'+homeMenu(selectedAircraftId());
+ document.querySelectorAll<HTMLButtonElement>('.intro button').forEach(b=>b.disabled=true);
+}
+await loadCoastAtlas();
+loading(8,'构建群岛');
+await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
 const app=document.querySelector<HTMLElement>('#app')!;
 try{
  const resetUrl=new URL(location.href),resetToken=resetUrl.searchParams.get('resetTasks');
@@ -30,5 +42,7 @@ try{
  }catch{/* Storage may be disabled; the game can still start with a fresh journal. */}
  if(resetToken){resetUrl.searchParams.delete('resetTasks');history.replaceState(null,'',resetUrl);}
  const game=new Game(app);const stopLanguage=installLanguage(app);window.addEventListener('pagehide',()=>{stopLanguage();game.dispose();},{once:true});}
-catch(error){app.innerHTML='';const message=document.createElement('p');message.className='error';message.textContent=String(error);app.append(message);}
+catch(error){loadingFailed(error);app.innerHTML='';const message=document.createElement('p');message.className='error';message.textContent=String(error);app.append(message);}
+}
+void launch();
 window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});

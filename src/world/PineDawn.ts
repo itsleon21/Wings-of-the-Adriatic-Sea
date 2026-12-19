@@ -7,10 +7,10 @@ const dawnX=1/Math.hypot(1,dawnSlope);
 const dawnZ=dawnSlope*dawnX;
 /** The eastern headlands mask the rising sun over the harbour water. Bake the
  * maximum rise/run toward dawn once, avoiding an extra shadow render per frame. */
-export function pineDawnHorizon(d:IslandDefinition){
+export function pineDawnHorizon(d:IslandDefinition,cached?:Uint8Array){
  const width=d.rz*2.32,depth=d.rx*2.32;
- const data=new Uint8Array(size*size);
- for(let j=0;j<size;j++)for(let i=0;i<size;i++){
+ const data=cached??new Uint8Array(size*size);
+ if(!cached)for(let j=0;j<size;j++)for(let i=0;i<size;i++){
   const x=d.x+((i+.5)/size-.5)*width,z=d.z+((j+.5)/size-.5)*depth;
   if(terrainHeight(d,x,z)>5)continue;
   let slope=0;

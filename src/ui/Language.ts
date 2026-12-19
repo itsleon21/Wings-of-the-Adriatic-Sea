@@ -66,6 +66,66 @@ Object.assign(words,{
  '俯仰':'Pitch','转弯':'Turn','翻滚':'Roll','松开':'Release','与方向键，机翼自动回正':'and direction keys to level the wings','机动进行中':'Maneuver in progress',
  '分钟':'minutes','米':'m','秒':'s','第':'','圈':'lap','段':'sector','当前浏览器':'this browser','参考':'reference',
 });
+Object.assign(words,{
+ '空中画报与群岛图鉴':'Air Gazette & Atlas','空中画报':'Air Gazette','第一束光':'First Light','浅海来信':'Reef Colours','日落留声机':'Last Record','夜航归港':'After Dark',
+ '迎着晨光掠过灯塔。向东南转弯，把港口初醒的船队拍进第二张照片。':'Pass the lighthouse at dawn. Turn southeast and photograph the fleet stirring in the harbour.',
+ '从浅滩上空拍下三座沙洲。向东北飞，寻找山巅最高的风车。':'Frame the three sandbanks, then fly northeast to the windmill on the summit.',
+ '拍下夕阳里的酒店钟楼，随后向南寻找藏在岬角后的海湾。':'Catch the hotel clock tower at sunset, then head south to the cove behind the headland.',
+ '从南面飞近旧军港。拍下废墟后继续向北，寻找亮着灯的港口。':'Approach the old naval port from the south. Photograph the ruins, then follow the harbour lights north.',
+ '空中出发 · 按 P 取景并保存两张照片':'Start airborne · P to frame and save two photos',
+ '每期首次交稿可得 250 航空币和 10 点观光声望':'First edition bonus · 250 credits and 10 sightseeing reputation',
+ '请先结束委托':'Finish your assignment first','正在准备飞机与群岛…':'Preparing your flight…','继续本期飞行':'Resume flight',
+ '继续第二站':'Continue to stop 2','重拍本期':'Reshoot','开始航拍':'Start flight','已保存照片 · 本期地标未入镜':'Saved · landmark out of frame',
+ '本期刊发 · +250 航空币 · +10 观光声望':'Published · +250 credits · +10 sightseeing','本期重拍完成':'Reshoot complete',
+ '首张已收录 · 按 P 继续飞往':'Shot one saved · P to fly to ','飞近':'Approach ','，按 P 取景，回车保存':' · P to frame · Enter to save',
+ '再飞近一点':'Fly closer','转动镜头，将地标移入画面':'Frame the landmark','地形遮挡，请调整视角':'Terrain in the way · move camera',
+ '入镜 · 回车保存':'Ready · Enter to save','取景':'Frame','摄影工具':'Photo controls','空中暗房':'Darkroom','构图建议':'Compose',
+ '原色':'Natural','暖调':'Warm','银盐':'Silver','摄影视角':'Field of view','曝光':'Exposure','三分线':'Grid','明信片边框':'Postcard',
+ '保存 PNG':'Save PNG','隐藏工具栏 · Tab恢复':'Hide tools · Tab to restore','拖动环绕 · 滚轮缩放 · 右键平移':'Drag to orbit · scroll to zoom · right drag to pan',
+ 'WASD 平移 · Q/E 升降 · P 退出':'WASD move · Q/E height · P exit','保存失败，请重试':'Save failed · try again','照片已交给浏览器保存':'Photo sent to downloads',
+ '最多设置五个航点':'Up to five waypoints','海上航点':'Offshore fix','请拉开相邻航点的距离':'Space the waypoints farther apart',
+ '已到达航点 · 继续飞往':'Passed · next stop ','自定航线完成':'Route complete','任务导航中':'Mission course','点击航图添加航点':'Click to plot a course',
+ '画报':'Gazette','剩余':'Left','撤销':'Undo','清空':'Clear','自定':'Route','地速':'GS','军港岛':'Old Naval Port'
+});
+Object.assign(words,{
+ "岛屿见闻": "Island notes",
+ "返回航图": "Chart",
+ "当下可探索": "Available now",
+ "自由飞行记录 · 平飞坡度 ≤15° · 海拔高度": "Free flight · Level bank ≤15° · Altitude MSL",
+ "M 查看": "M to read",
+ "＋ 航点": "+ Pin",
+ "飞越": "Fly over",
+ "平飞": "Level",
+ "水面 ≤18 km/h": "Taxi ≤18 km/h",
+ "第一班邮航": "The first mail flight",
+ "码头的第一批邮袋去了西边。跟着清晨的航线，能赶上山顶磨坊开工。": "The first bags went west. Follow the morning route to see the hill mill start.",
+ "熄灯后的机坪": "Lights out on the apron",
+ "三架观光艇都回来了。沿岸的窗子渐暗，值班灯却亮了一整夜。": "Three flying boats are home. Windows dim along the quay but the watch light stays on.",
+ "山顶开磨": "The hill mill",
+ "磨坊沿坡排开，风帆一前一后地转起来。午间这里会静下来。": "Sails turn up the slope in succession. At noon the mills slow down.",
+ "午休的码头": "Lunch on the quay",
+ "吊钩停在鱼市旁。两点过后，岭上的帆叶又会快起来。": "The hook hangs still beside the fish market. After two the sails gather speed.",
+ "鸥群觅食": "Feeding gulls",
+ "西礁的鸟群压低了翅膀。它们沿着浅水的边缘绕圈，黄昏还会回来。": "The gulls dip along the western reef. They will return at dusk.",
+ "岸上的火光": "A fire ashore",
+ "火光映在系缆桩上。船夫说，往东南飞，另一个海湾里也能看到一堆火。": "A boatman tells of another fire in a hidden bay to the southeast.",
+ "旧炮位的轮廓": "Old gun batteries",
+ "藤叶底下露出圆形的炮座。沿山脊往南，旧军港还留着卸货的地方。": "Round gun pits show through the vines. South of the ridge lies an old unloading quay.",
+ "旧军港听潮": "Listening to the tide",
+ "收小油门后，浪声在废弃码头下回响。守灯人当年就是从这里出发的。": "With the throttle low you hear waves under the quay. The keeper once sailed from here.",
+ "巡灯人的晨路": "The morning watch",
+ "顺着塔脚的盘山路看下去，路的尽头正好落在栈桥上。": "Trace the winding road from the tower down to the jetty.",
+ "夜航的方位": "A night bearing",
+ "塔光掠过海岬。老飞行员说，夜里先找这束光，再找基地的港灯。": "The beam sweeps the cape. Find this light first, then the harbour lamps.",
+ "东窗晨光": "East windows",
+ "朝东的窗子最早见到太阳。傍晚，乐声会顺着这面石墙传到水上。": "The east windows catch the first sun. At dusk music carries over the sea wall.",
+ "水上音乐厅": "Music on the water",
+ "艇身贴稳栈桥，留声机的旋律从露台飘过来。入夜后，客船在灯下慢慢靠拢。": "A gramophone plays on the terrace as boats gather under the lamps.",
+ "烟从哪里来": "Follow the smoke",
+ "白烟从岩壁里面升起。绕到海面，找一找能通往内湾的洞口。": "Smoke rises inside the cliffs. Look for the sea cave leading into the bay.",
+ "避风处的余烬": "Embers in the lee",
+ "火堆旁的旧日志已经卷了边。那条去珊瑚群岛的航线，被人用铅笔描了两次。": "A weathered log lies by the fire. The route to Coral was traced twice in pencil."
+});
 const entries=Object.entries(words).sort((a,b)=>b[0].length-a[0].length);
 export function english(text:string){
  if(!/[\u3400-\u9fff]/.test(text))return text;
@@ -97,7 +157,7 @@ export function english(text:string){
  if(trim.startsWith('最后')&&trim.includes('米'))return 'Near the wave surface, release pitch-down and gently raise the nose to flare. If speed, bank or descent is unsafe, add power and go around.';
  if(trim.startsWith('低空减速或下降时'))return 'The landing guide appears during low approaches. Press L to open or close it. Check the waves, shoreline, vessels and jetties before landing.';
  if(trim.includes('执行完整翻滚，松开后自动回正'))return 'At a safe altitude and sufficient airspeed, hold Space + A/D to roll. Release to recover. Inverted flight loses altitude; climb before practicing.';
- if(trim.includes('自动昼夜'))return ' Automatic day/night cycle (1 real minute = 1 game hour)';
+ if(trim.includes('自动昼夜'))return ' Automatic day/night cycle (35 real minutes = 1 game day)';
  if(trim.includes('自动变化天气'))return ' Automatic weather (changes after 3–6 minutes of flight)';
  if(trim.includes('同时反转上下方向键'))return ' Invert pitch (W/S and arrow keys; shortcut I)';
  if(trim.includes('轻微震动'))return ' Gentle camera movement (disable for a steadier view)';
@@ -109,13 +169,24 @@ export function installLanguage(app:HTMLElement){
  const label=document.createElement('label');label.className='language-selector';label.innerHTML='<span>语言 / Language</span><select aria-label="语言 / Language"><option value="zh">中文</option><option value="en">English</option></select>';
  app.querySelector('.top-actions')!.append(label);const select=label.querySelector('select')!;select.value=language;
  const originals=new WeakMap<Node,{source:string;rendered:string}>(),attributes=new WeakMap<Element,Map<string,{source:string;rendered:string}>>();
- const update=()=>{observer.disconnect();document.documentElement.lang=language==='zh'?'zh-CN':'en';document.body.dataset.language=language;
-  const walker=document.createTreeWalker(app,NodeFilter.SHOW_TEXT);let node:Node|null;
+ // Flight instruments mutate several times a frame. Translate only changed
+ // subtrees in English. Chinese is the source, so it needs no observer at all.
+ const update=(root:Node=app)=>{observer.disconnect();
+  if(root===app){document.documentElement.lang=language==='zh'?'zh-CN':'en';document.body.dataset.language=language;}
+  const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let node:Node|null;
   while((node=walker.nextNode())){if(node.parentElement?.closest('.language-selector,script,style'))continue;const current=node.textContent??'',old=originals.get(node),source=old&&current===old.rendered?old.source:current;const rendered=language==='en'?english(source):source;if(current!==rendered)node.textContent=rendered;originals.set(node,{source,rendered});}
-  app.querySelectorAll('[aria-label],[title]').forEach(el=>{if(el.closest('.language-selector'))return;let map=attributes.get(el);if(!map){map=new Map();attributes.set(el,map);}for(const name of ['aria-label','title']){const current=el.getAttribute(name);if(current===null)continue;const old=map.get(name),source=old&&current===old.rendered?old.source:current,rendered=language==='en'?english(source):source;if(current!==rendered)el.setAttribute(name,rendered);map.set(name,{source,rendered});}});
-  observer.observe(app,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['aria-label','title']});
+  const elements=root instanceof Element?[root,...root.querySelectorAll('[aria-label],[title]')]:[];
+  elements.forEach(el=>{if(el.closest('.language-selector'))return;let map=attributes.get(el);if(!map){map=new Map();attributes.set(el,map);}for(const name of ['aria-label','title']){const current=el.getAttribute(name);if(current===null)continue;const old=map.get(name),source=old&&current===old.rendered?old.source:current,rendered=language==='en'?english(source):source;if(current!==rendered)el.setAttribute(name,rendered);map.set(name,{source,rendered});}});
+  if(language==='en')observer.observe(app,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['aria-label','title']});
  };
- let queued=false;const observer=new MutationObserver(()=>{if(!queued){queued=true;queueMicrotask(()=>{queued=false;update();});}});
+ const observer=new MutationObserver(records=>{
+  const changed=new Set<Element>();
+  for(const record of records){
+   const node=record.target instanceof Element?record.target:record.target.parentElement;
+   if(node&&app.contains(node))changed.add(node);
+  }
+  for(const node of changed)update(node);
+ });
  select.addEventListener('change',()=>{language=select.value==='en'?'en':'zh';try{sessionStorage.setItem('adriatic.language',language);}catch{}select.blur();update();});update();
  return()=>observer.disconnect();
 }

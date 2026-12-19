@@ -1,3 +1,4 @@
+import {cloudAttenuationGLSL} from './MarineLight.ts';
 import {coastLightGLSL} from './CoastLight.ts';
 import * as T from 'three';
 import {Pass,FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
@@ -12,14 +13,15 @@ export class CloudPass extends Pass{
   uniforms:{sceneDepth:{value:null},logFar:{value:1},eye:{value:new T.Vector3()},
    cameraWorld:{value:new T.Matrix4()},inverseProjection:{value:new T.Matrix4()},
    cloudShadowMap:{value:null},cloudDrift:{value:new T.Vector2()},sun:{value:new T.Vector3()},
-   strength:{value:0},marineDensity:{value:0},airTime:{value:0},lightColor:{value:new T.Color()}},
+   beams:{value:0},cover:{value:0},strength:{value:0},marineDensity:{value:0},airTime:{value:0},lightColor:{value:new T.Color()}},
   vertexShader:'varying vec2 uvRay;void main(){uvRay=uv;gl_Position=vec4(position.xy,0.,1.);}',
   fragmentShader:`varying vec2 uvRay;
    uniform sampler2D sceneDepth,cloudShadowMap;
    uniform mat4 cameraWorld,inverseProjection;
    uniform vec3 eye,sun,lightColor;
    uniform vec2 cloudDrift;
-   uniform float strength,logFar,marineDensity,airTime;
+   ${cloudAttenuationGLSL}
+   uniform float beams,cover,strength,logFar,marineDensity,airTime;
    ${coastLightGLSL}
    void main(){
     vec4 view=inverseProjection*vec4(uvRay*2.-1.,1.,1.);
@@ -28,19 +30,38 @@ export class CloudPass extends Pass{
     float reach=min(3900.,depth/max(.1,-normalize(view.xyz).z));
     vec3 scatter=vec3(0.);
     float transmission=1.;
-    float forward=.17+.83*pow(max(0.,dot(ray,sun)),4.);
+    // A forward scattering lobe with a soft shoulder under broken cloud.
+    float mu=max(0.,dot(ray,sun));
+    float forward=.065+.49*pow(mu,5.)+.66*pow(mu,24.);
+    float hazeDepth=0.;
     // Quadratic intervals resolve thin banks near the aircraft. Stop at the
     // opaque scene depth, including the visible water surface.
-    for(int i=0;i<12;i++){
-     float a=float(i)/12.,b=float(i+1)/12.;
+    int intervals=beams>.01?24:12;
+    for(int i=0;i<intervals;i++){
+     float a=float(i)/float(intervals),b=float(i+1)/float(intervals);
      float stepLength=reach*(b*b-a*a);
      vec3 p=eye+ray*(reach*.5*(a*a+b*b));
      if(p.y<-.5||p.y>1150.)continue;
      vec2 ground=p.xz-p.y*sun.xz/max(.08,sun.y);
-     float shade=texture2D(cloudShadowMap,(ground-cloudDrift)/22000.+.5).r;
+     float shade=cloudExtinction(texture2D(cloudShadowMap,(ground-cloudDrift)/22000.+.5).rgb,cover);
      float gap=smoothstep(.012,.19,shade)*(1.-smoothstep(.21,.58,shade));
      float air=exp(-max(0.,p.y)/370.)*smoothstep(-6.,14.,p.y);
-     scatter+=transmission*lightColor*(strength*gap*air*stepLength/1600.*forward);
+     // Accumulate optical depth, not a flat screen tint. Light through
+     // open air is interrupted by cloud banks along the ray.
+     float mass=air*stepLength*strength*.00034;
+     float litPath=(1.-smoothstep(.04,.58,shade))*(.45+.55*mu);
+     // Only brighten gaps bordered by moving cloud shadows.
+     if(beams>.01){
+      vec2 uv=(ground-cloudDrift)/22000.+.5;
+      vec2 delta=normalize(vec2(-sun.z,sun.x))*(185./22000.);
+      float flank=max(cloudExtinction(texture2D(cloudShadowMap,uv+delta).rgb,cover),
+                      cloudExtinction(texture2D(cloudShadowMap,uv-delta).rgb,cover));
+      float opening=smoothstep(.025,.31,flank-shade)*(1.-smoothstep(.03,.42,shade));
+      litPath+=beams*opening*(1.5+2.3*mu);
+     }
+     hazeDepth+=mass;
+     scatter+=transmission*lightColor*mass*forward*(.15+litPath+1.24*gap);
+     transmission*=exp(-mass*.49);
      if(marineDensity>.001&&p.y<89.){
       vec4 field=coastAirAt(p.xz);
       vec2 wind=p.xz-vec2(.42,.21)*airTime;
@@ -56,6 +77,7 @@ export class CloudPass extends Pass{
       transmission*=1.-segment;
      }
     }
+    scatter+=vec3(.28,.39,.52)*(1.-exp(-.49*hazeDepth))*(.70-.34*mu);
     gl_FragColor=vec4(scatter,1.-transmission);
    }`
  });
@@ -65,25 +87,37 @@ export class CloudPass extends Pass{
   this.shafts.uniforms.cloudShadowMap=uniforms.cloudShadowMap;
   this.shafts.uniforms.cloudDrift=uniforms.cloudDrift;
  }
- setAirLight(sun:T.Vector3,color:T.Color,elevation:number,coverage:number,rain:number,hour:number){
+ setAirLight(sun:T.Vector3,color:T.Color,elevation:number,coverage:number,rain:number,hour:number,clearing=0){
   const smooth=T.MathUtils.smoothstep;
-  this.shafts.uniforms.strength.value=.28*smooth(elevation,-.006,.085)*(1-smooth(elevation,.28,.65))*
-   smooth(coverage,.10,.49)*(1-smooth(coverage,.72,.97))*(1-rain);
+  this.shafts.uniforms.cover.value=coverage;
+  this.shafts.uniforms.strength.value=.64*smooth(elevation,-.006,.085)*(1-smooth(elevation,.28,.65))*
+   (.30+.70*smooth(coverage,.10,.49))*(1-smooth(coverage,.72,.97))*(1-rain);
+  const lowAngle=smooth(elevation,.045,.16)*(1-smooth(elevation,.39,.61));
+  const brokenCloud=smooth(coverage,.26,.52)*(1-smooth(coverage,.65,.86));
+  const opening=clearing*smooth(elevation,.015,.14)*(1-smooth(elevation,.56,.92));
+  this.shafts.uniforms.strength.value+=.36*opening;
+  this.shafts.uniforms.beams.value=(lowAngle*brokenCloud+.86*opening)*(1-rain);
   const morning=hour<12?1:.58;
   this.shafts.uniforms.marineDensity.value=morning*smooth(elevation,-.012,.032)
    *(1-smooth(elevation,.14,.48))*(1-smooth(coverage,.63,.94))*(1-rain);
   this.shafts.uniforms.sun.value.copy(sun);
   this.shafts.uniforms.lightColor.value.copy(color);
+  this.shafts.uniforms.lightColor.value.g*=1-.12*opening;
+  this.shafts.uniforms.lightColor.value.b*=1-.34*opening;
  }
  private composite=new T.ShaderMaterial({depthTest:false,depthWrite:false,uniforms:{tDiffuse:{value:null},clouds:{value:this.target.texture},sceneDepth:{value:null},texel:{value:new T.Vector2(1,1)},logFar:{value:1}},vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:`uniform sampler2D tDiffuse;uniform sampler2D clouds;uniform sampler2D sceneDepth;uniform vec2 texel;uniform float logFar;varying vec2 vUv;
 float viewDepth(vec2 uv){return exp2(texture2D(sceneDepth,uv).r*logFar)-1.;}
 void main(){
- vec4 base=texture2D(tDiffuse,vUv);float center=viewDepth(vUv);vec2 grid=vUv/texel-.5,origin=(floor(grid)+.5)*texel,f=fract(grid);vec4 cloud=vec4(0.);float weightSum=0.;
+ vec4 base=texture2D(tDiffuse,vUv);float center=viewDepth(vUv);vec2 grid=vUv/texel-.5,pivot=floor(grid+.5),origin=(pivot+.5)*texel,f=grid-pivot;vec4 cloud=vec4(0.);float weightSum=0.;
  float nearestDepth=1.e8,depthWidth=max(4.,center*.02);
  // A depth-aware nine-tap reconstruction has a nonzero weight floor; no empty rows at sharp depth edges.
  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
   vec2 offset=vec2(float(x),float(y)),uv=clamp(origin+offset*texel,texel*.5,vec2(1.)-texel*.5);
-  vec2 w=max(vec2(0.),vec2(1.5)-abs(offset-f));float weight=w.x*w.y;
+  // Center the stencil on the nearest texel. A quadratic spline goes
+  // smoothly to zero as the last row leaves the stencil during camera motion.
+  vec2 delta=abs(offset-f);
+  vec2 w=mix(.75-delta*delta,.5*(1.5-delta)*(1.5-delta),step(vec2(.5),delta));
+  float weight=w.x*w.y;
   float sampleDepth=viewDepth(uv);
   nearestDepth=min(nearestDepth,sampleDepth);
   weight*=max(.00001,exp(-abs(sampleDepth-center)/depthWidth));

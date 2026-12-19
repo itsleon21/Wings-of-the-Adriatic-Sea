@@ -26,6 +26,7 @@ function stageTime(sectors:readonly number[],end:number,begin:number){
 export class RaceUI{
  readonly offer:HTMLDialogElement;
  private readonly panel:HTMLElement;
+ private readonly signal:HTMLElement;
  private reportKey='';
  constructor(app:HTMLElement,readonly returnAircraft:string){
   app.insertAdjacentHTML('beforeend',`
@@ -39,6 +40,7 @@ export class RaceUI{
      <button id="race-decline" class="text-button">继续飞行游览</button>
     </div>
    </dialog>
+   <output id="race-signal" hidden aria-live="assertive"></output>
    <aside id="race-status" hidden aria-label="比赛进度">
     <small id="race-division">施耐德纪念赛 / 群岛竞速</small>
     <div id="race-aircraft"></div>
@@ -71,6 +73,7 @@ export class RaceUI{
     <p class="race-shortcut">R 随时重赛 · 完赛后 Enter 再赛</p>
     <a class="race-exit" href="./?aircraft=${returnAircraft}&launch=1&berth=harbor">结束比赛，继续游览 ↗</a>
    </aside>`);
+  this.signal=app.querySelector('#race-signal')!;
   this.offer=app.querySelector('#race-invitation')!;this.panel=app.querySelector('#race-status')!;
   app.querySelector('#race-decline')!.addEventListener('click',()=>this.close());
   this.offer.addEventListener('cancel',()=>this.close());
@@ -79,6 +82,13 @@ export class RaceUI{
  invite(){this.offer.showModal();}
  close(){this.offer.close();}
  update(race:RaceManager,aircraft:AircraftId,retry:()=>void,ghost?:RaceGhost,controls?:RaceControls,flight?:FlightController,field?:RaceField,celebrating=false,settlement?:Settlement){
+  const signal=race.state==='COUNTDOWN'?String(Math.ceil(race.countdown)):
+   race.state==='RUNNING'&&race.elapsed<.85?'起飞':'';
+  if(this.signal.textContent!==signal){
+   this.signal.hidden=!signal;
+   this.signal.textContent=signal;
+   this.signal.dataset.launch=String(signal==='起飞');
+  }
   this.panel.hidden=celebrating;
   document.body.classList.add('race-playing');
   if(celebrating)return;
@@ -87,7 +97,7 @@ export class RaceUI{
   this.panel.dataset.terminal=String(terminal);
   get('race-division').textContent='施耐德纪念赛 / '+raceDifficulties[field?.difficulty??'standard'].label;
   get('race-aircraft').textContent=getRaceAircraft(aircraft).name;
-  get('race-phase').textContent=race.state==='COUNTDOWN'?`准备 · ${Math.ceil(race.countdown)}`
+  get('race-phase').textContent=race.state==='COUNTDOWN'?'等待发令'
    :race.state==='READY'?'起飞，前往计时起点':race.state==='COMPLETED'?`第 ${field?.place??1} 名完赛`
    :race.state==='FAILED'?'比赛中断':`第 ${field?.place??1} / ${(field?.rivals.length??2)+1} 名`;
   get('race-timer').textContent=formatTime(race.elapsed);

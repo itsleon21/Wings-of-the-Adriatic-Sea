@@ -1,6 +1,6 @@
 import {keelContact} from './KeelProfile.ts';
 import {airborneSpeed} from './AirborneEnergy.ts';
-import { Euler, Quaternion, Vector3 } from 'three';
+import { Euler, Quaternion, Vector3, MathUtils } from 'three';
 import {touchdownProblems} from './LandingEnvelope.ts';
 import {hasTwinFloats,hullWaterContact,keelHeights} from './WaterContact.ts';
 import type {TouchdownContact,WaterField} from './WaterContact.ts';
@@ -38,7 +38,12 @@ export class FlightController {
   private euler = new Euler(0, 0, 0, 'YXZ');
   readonly tuning: Readonly<FlightTuning>;
   private readonly realistic:boolean;
+  engineHeat=0;
+  buffet=0;
+  groundEffect=0;
   private deliveredPower=0;
+  get shaftPower(){return this.deliveredPower;}
+  get thermalLimit(){return MathUtils.smoothstep(this.engineHeat,1,1.25);}
   readonly surfaceInput={pitch:0,roll:0,yaw:0};
   constructor(airborne = false, tuning: Readonly<FlightTuning> = FlightConfig, realistic=false) { this.realistic=realistic;this.tuning=tuning;this.reset(airborne); }
   private get restingHeight(){return this.tuning.restingOffset??(this.tuning.hullOffset-.17);}
@@ -80,6 +85,7 @@ export class FlightController {
   }
   private setOrientation() { this.orientation.setFromEuler(this.euler.set(this.pitch+this.waterPitch, this.heading, this.bank+this.waterBank, 'YXZ')); }
   private resetControls(power:number){
+    this.engineHeat=this.buffet=this.groundEffect=0;
     this.deliveredPower=power;
     this.surfaceInput.pitch=this.surfaceInput.roll=this.surfaceInput.yaw=0;
   }
@@ -111,28 +117,56 @@ export class FlightController {
     dt = Math.min(dt, 1 / 30);this.simulationTime+=dt;this.waterImpact*=Math.exp(-dt*3); this.previousPosition.copy(this.position); this.previousOrientation.copy(this.orientation);
     this.throttle = Math.max(0, Math.min(1, this.throttle + input.throttle * C.throttleRate * dt));
     const race=C.raceHandling,spool= race?.throttleResponse??1.8;
-    const spoolRate=this.throttle>this.deliveredPower?spool:spool*4/3;
-    this.deliveredPower=this.realistic||race
-      ? this.deliveredPower+(this.throttle-this.deliveredPower)*(1-Math.exp(-spoolRate*dt))
-      : this.throttle;
-    const servo=this.realistic?1-Math.exp(-dt*C.attitudeResponse*4):1;
+    // Normalized thermal reserve. Cooling improves with airflow and reduced power.
+    const airflow=Math.min(1,this.airspeed/C.cruiseSpeed);
+    const heating=MathUtils.smoothstep(this.throttle,.84,1);
+    // Gameplay endurance in seconds, not a measured coolant temperature.
+    const endurance=C.id==='mc72'?61:C.id==='s6'?74:C.id==='gloster6'?67:C.id==='m5'?93:80;
+    const heatRate=heating*(1.28-.28*airflow)/endurance-(1-heating)*(.025+.018*airflow);
+    this.engineHeat=MathUtils.clamp(this.engineHeat+heatRate*dt,0,1.25);
+    const powerTarget=Math.min(this.throttle,1-.24*this.thermalLimit);
+    const spoolRate=powerTarget>this.deliveredPower?spool:spool*4/3;
+    this.deliveredPower=this.realistic||race||this.thermalLimit>0
+      ? this.deliveredPower+(powerTarget-this.deliveredPower)*(1-Math.exp(-spoolRate*dt))
+      : powerTarget;
+    // Pilot demand is filtered before the visible surfaces and the airframe.
+    // Heavy racers stiffen near top speed. The light Gloster reverses quickly.
+    const feel=controlFeel[C.id];
+    const load=MathUtils.clamp((this.airspeed/C.cruiseSpeed-.7)/.6,0,1);
+    const lag=feel?feel.lag*(1+load*feel.stiffness):0;
+    const servo=lag>0?-Math.expm1(-dt/lag):1-Math.exp(-dt*C.attitudeResponse*(this.realistic?4:5));
     for(const axis of ['pitch','roll','yaw'] as const){
-      this.surfaceInput[axis]+=(input[axis]-this.surfaceInput[axis])*servo;
+      this.surfaceInput[axis]+=(input[axis]-this.surfaceInput[axis])*(race&&axis==='roll'?1:servo);
     }
     const water=this.sampleWater();
-    if(this.maneuver){this.updateManeuver(dt,water.height);return;}
+    if(this.maneuver){this.buffet=this.groundEffect=0;this.updateManeuver(dt,water.height);return;}
     const speed = this.airspeed, onWater = this.state !== 'AIRBORNE';
     const response = 1 - Math.exp(-C.attitudeResponse * dt), authority = Math.min(1, Math.max(0.15, speed / C.liftSpeed));
     const controls=this.surfaceInput;
+    const span=C.id==='m5'?11.9:C.id==='mc72'?9.5:C.id==='gloster6'?9:C.id==='redwing'?12:9.7;
+    const clearance=Math.max(0,this.altitude-water.height);
+    const uprightLift=MathUtils.smoothstep(Math.cos(this.bank),.55,1);
+    this.groundEffect=onWater?0:uprightLift/(1+(3.1*(clearance+.8)/span)**2);
+    const stallSpeed=C.liftSpeed/Math.sqrt(Math.max(.65,Math.cos(this.bank)));
+    const margin=speed/stallSpeed;
+    const buffetTarget=onWater||input.aerobatic?0:(1-MathUtils.smoothstep(margin,.83,1.07))*MathUtils.smoothstep(this.pitch,-.12,.07);
+    this.buffet+=(buffetTarget-this.buffet)*(-Math.expm1(-dt*6));
+    const vibration=this.buffet*(Math.sin(this.simulationTime*32)+.42*Math.sin(this.simulationTime*49));
     const liftAuthority=this.realistic&&!onWater?Math.min(1,Math.max(.15,(speed/C.liftSpeed)**2)):1;
     const waterControl=0.045+0.085*this.planing;
-    this.pitch += (controls.pitch * (onWater ? waterControl : C.maxPitch*liftAuthority) - this.pitch) * response;
+    // The force needed to deflect an unboosted elevator rises with dynamic pressure.
+    // Keep full flare authority and avoid affecting the automatic aerobatic path.
+    const pressure=onWater?0:MathUtils.smoothstep(speed,C.cruiseSpeed*.91,C.maxSpeed);
+    const travel=1-pressure*(C.id==='mc72'?.25:C.id==='s6'?.18:C.id==='gloster6'?.13:C.id==='m5'?.11:.12);
+    this.pitch += (controls.pitch * (onWater ? waterControl : C.maxPitch*liftAuthority*travel) + vibration*.021-this.buffet*.065 - this.pitch) * response;
     this.rolling=!onWater&&C.aerobatics&&Boolean(input.aerobatic)&&Math.abs(input.roll)>.05&&speed>=C.liftSpeed*.9;
     if(this.rolling) this.bank-=controls.roll*C.rollRate*authority*dt;
     else {
       const upright=Math.round(this.bank/(Math.PI*2))*Math.PI*2;
-      const rollResponse=race?-Math.expm1(-race.rollResponse*dt):response;
-      this.bank += (upright+(onWater?0:-controls.roll*C.maxBank*authority)-this.bank)*rollResponse;
+      const returning=Math.abs(input.roll)<.025;
+      const rate=(race?.rollResponse??C.attitudeResponse)*(1-.32*pressure)*(1-.22*this.buffet);
+      const rollResponse=feel||!onWater?-Math.expm1(-rate*(returning?(feel?.recovery??.87):1)*dt):response;
+      this.bank += (upright+(onWater?0:-controls.roll*C.maxBank*authority)+vibration*.042-this.buffet*.045-this.bank)*rollResponse;
     }
     let bankTurn=Math.sin(this.bank)*C.turnRate*authority;
     let rudderAuthority=onWater?1:authority;
@@ -145,9 +179,16 @@ export class FlightController {
         ? Math.min(1,this.groundSpeed/(C.takeoffSpeed*.42)+this.deliveredPower*.22)
         : liftAuthority*.72;
     }else if(race&&!onWater){
-      bankTurn*=Math.min(1.22,C.cruiseSpeed/Math.max(speed,C.liftSpeed));
+      const fast=MathUtils.smoothstep(speed,C.cruiseSpeed,C.maxSpeed);
+      bankTurn*=Math.min(1.22,C.cruiseSpeed/Math.max(speed,C.liftSpeed))*(1+(race.turnGain-1)*fast);
     }
-    this.heading+=(bankTurn-controls.yaw*C.yawRate*rudderAuthority)*dt;
+    // Rudder input becomes less effective relative to bank at racing speed.
+    // In a slow M.5 turn the pilot must coordinate a little adverse yaw.
+    if(!onWater&&feel)rudderAuthority*=travel;
+    if(race)rudderAuthority*=onWater?race.waterGain*Math.min(1,this.groundSpeed/12+.18*this.deliveredPower):race.yawGain;
+    const adverse=this.realistic&&!onWater&&C.id==='m5'&&!this.rolling
+      ? .035*(controls.roll+this.bank/C.maxBank)*authority : 0;
+    this.heading+=(bankTurn+adverse-controls.yaw*C.yawRate*rudderAuthority)*dt;
     const groundSpeed=this.groundSpeed,twin=hasTwinFloats(C.id);
     const step=Math.max(0,Math.min(1,(groundSpeed/C.takeoffSpeed-.28)/.67));
     this.planing=onWater&&this.waterField?step*step*(3-2*step):0;
@@ -198,13 +239,15 @@ export class FlightController {
       return;
     }
     const liftFraction = Math.min(1, (speed / C.liftSpeed) ** 2);
+    const recovery=(race?.stallAid??0)*(1-liftFraction);
+    const climbScale=this.pitch>0?(race?.climbGain??1)*(1-recovery):1;
     const oldVertical=this.velocity.y;
     // Keep the accessible pitch response, but pay for altitude with kinetic energy.
-    const verticalAcceleration=this.deliveredPower*C.thrust*this.forward.y+C.gravity*(this.up.y*liftFraction-1)+this.pitch*speed*.65-this.velocity.y*.62;
+    const verticalAcceleration=this.deliveredPower*C.thrust*this.forward.y+C.gravity*(this.up.y*liftFraction*(1-.16*this.buffet)-1)+this.pitch*speed*.65*climbScale-this.velocity.y*.62+recovery*C.gravity;
     const vertical=Math.max(-30,Math.min(30,oldVertical+verticalAcceleration*dt));
     const airX=this.velocity.x-this.windX,airZ=this.velocity.z-this.windZ;
     const alignment=speed>1?(this.forward.x*airX+this.forward.y*this.velocity.y+this.forward.z*airZ)/speed:1;
-    const energy=airborneSpeed(C,speed,(oldVertical+vertical)*.5,this.bank,this.deliveredPower,alignment);
+    const energy=airborneSpeed(C,speed,(oldVertical+vertical)*.5,this.bank,this.deliveredPower,alignment,this.groundEffect);
     const slip=airX*Math.cos(this.heading)-airZ*Math.sin(this.heading);
     const slipDrag=this.realistic?.012*slip*slip:0;
     const nextSpeed=Math.max(Math.abs(vertical),Math.min(C.maxSpeed,speed+(energy.acceleration-slipDrag)*dt));
@@ -241,3 +284,11 @@ export class FlightController {
     }
   }
 }
+
+const controlFeel:Partial<Record<FlightTuning['id'],{lag:number;stiffness:number;recovery:number}>>={
+ m5:{lag:.124,stiffness:.12,recovery:1.38},
+ mc72:{lag:.054,stiffness:.85,recovery:1.05},
+ s6:{lag:.092,stiffness:.46,recovery:.86},
+ gloster6:{lag:.04,stiffness:.22,recovery:1.22},
+ m67:{lag:.069,stiffness:.51,recovery:1.08},
+};

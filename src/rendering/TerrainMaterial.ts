@@ -68,7 +68,8 @@ export const terrainScanColor=/* glsl */`
  diffuseColor.rgb*=mix(vec3(1.),clamp(scanColor/.216,vec3(.50),vec3(1.65)),scanDetail*.82);
  vec3 regionDetail=coastSample(coastAlbedo,vIslandSurface.xz/90.,vec2(1.,1.)).rgb;
  diffuseColor.rgb*=mix(vec3(1.),clamp(regionDetail/.216,vec3(.75),vec3(1.3)),coastScansReady*.30*(1.-scanBeach));
- float scanWet=clamp(islandWetness*.65+(1.-smoothstep(.25,2.4,vIslandSurface.y))*.85,0.,1.);
+ float tideHeight=vIslandSurface.y+.56*(grain-.5)+.88*(mottling-.5);
+ float scanWet=clamp(islandWetness*.65+(1.-smoothstep(.16,1.55,tideHeight))*.85,0.,1.);
  diffuseColor.rgb*=mix(1.,.72,scanWet*coastScansReady);
 `;
 
@@ -82,7 +83,7 @@ export const terrainScanNormal=/* glsl */`
 export const terrainScanRoughness=/* glsl */`
  float scannedRough=mix(mix(meadowScan.b,sandScan.b,scanBeach),stoneScan.b,scanCliff);
  roughnessFactor=mix(roughnessFactor,clamp(scannedRough,.68,.99),scanDetail);
- roughnessFactor=mix(roughnessFactor,.31,scanWet*coastScansReady);
+ roughnessFactor=mix(roughnessFactor,.46,scanWet*coastScansReady);
 `;
 
 export const rockScanColor=/* glsl */`
@@ -104,5 +105,5 @@ export const rockScanNormal=/* glsl */`
 `;
 export const rockScanRoughness=/* glsl */`
  roughnessFactor=mix(roughnessFactor,clamp(rockScanData.b,.65,.99),rockScanDetail);
- roughnessFactor=mix(roughnessFactor,.32,max(islandWetness*.6,1.-smoothstep(.3,2.5,vIslandSurface.y))*coastScansReady);
+ roughnessFactor=mix(roughnessFactor,.43,max(islandWetness*.6,1.-smoothstep(.22,1.8,vIslandSurface.y+.64*(grain-.5)))*coastScansReady);
 `;

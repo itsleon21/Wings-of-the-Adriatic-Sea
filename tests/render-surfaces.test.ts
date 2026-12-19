@@ -82,3 +82,14 @@ test('spray and wake share daylight brightness instead of glowing at night',()=>
  world.setTimeOfDay(0,1);assert.ok(spray.material.uniforms.foamBrightness.value>.1&&spray.material.uniforms.foamBrightness.value<.3);
  assert.equal(wake.material.uniforms.foamBrightness.value,spray.material.uniforms.foamBrightness.value);
 });
+
+test('MC.72 polished cooler reflects more sky than lacquer without emitting light',()=>{
+ const paint=new T.MeshPhysicalMaterial({name:'MC72 Italian racing lacquer'});
+ const brass=new T.MeshPhysicalMaterial({name:'MC72 brass surface radiators'});
+ for(const m of [paint,brass])prepareAircraftSurface(m,true,true);
+ assert.equal(paint.metalness,0);
+ assert.ok(brass.metalness>.9&&brass.roughness<paint.roughness&&brass.roughness>.2);
+ assert.ok(brass.envMapIntensity>paint.envMapIntensity);
+ assert.equal(brass.emissive.getHex(),0);
+ paint.dispose();brass.dispose();
+});

@@ -35,7 +35,19 @@ export function stonePinePad(){
   positions.setXYZ(i,x*scallop+.12*y,underside+.12*x,z*scallop);
  }
  geometry.computeVertexNormals();
- return geometry;
+ // Broken spreading fans instead of a single disc. All are part of the same instance.
+ const pads:T.BufferGeometry[]=[geometry];
+ for(let i=0;i<7;i++){
+  const a=i*2.39996,r=.72+.10*Math.sin(7*a);
+  const fan=new T.IcosahedronGeometry(1,0);
+  fan.scale(.42+.09*Math.cos(i),.46+.19*Math.sin(i*4),.35);
+  fan.rotateY(-a).translate(r*Math.cos(a),.26+.29*Math.sin(i*3.8),r*Math.sin(a));
+  pads.push(fan);
+ }
+ const indexed=pads.map(g=>g.index?g.toNonIndexed():g);
+ const merged=mergeGeometries(indexed,false)!;
+ geometry.dispose();indexed.forEach(g=>g.dispose());
+ return merged;
 }
 
 /** Rooted at y=0; longitudinal sprays taper into one slightly leaning leader. */
@@ -48,5 +60,17 @@ export function cypressCrown(segments=14){
   const tier=.023*Math.sin(a*3+y*13)*Math.sin(y*Math.PI);
   p.setXYZ(i,x*fold+.16*y*y,y+tier,z*fold-.05*y);
  }
- g.computeVertexNormals();return g;
+ g.computeVertexNormals();
+ const sprays:T.BufferGeometry[]=[g];
+ for(let j=0;j<19;j++){
+  const y=.12+j*.041,a=j*2.4;
+  const radius=Math.min(.83,.23+2.45*y,(1-y)*1.27);
+  const spray=new T.SphereGeometry(1,5,3);
+  spray.scale(.34*radius,.105,.42*radius).rotateZ(-.045).rotateY(-a);
+  spray.translate(.86*radius*Math.cos(a)+.16*y*y,y,.86*radius*Math.sin(a));
+  sprays.push(spray);
+ }
+ const merged=mergeGeometries(sprays,false)!;
+ sprays.forEach(piece=>piece.dispose());
+ return merged;
 }

@@ -1,7 +1,9 @@
+import {flightLane,safeShipWater} from './FlightLanes.ts';
+export {safeShipWater} from './FlightLanes.ts';
 import * as T from 'three';
-import {allLandforms,harborLocal,islands,terrainHeight,townLocal} from './WorldConfig.ts';
+import {allLandforms,harborLocal,islands,townLocal} from './WorldConfig.ts';
 import {mooringSites} from './Moorings.ts';
-import {breakwaterLayout,inTakeoffChannel,quayFingers} from './IslandDetails.ts';
+import {inTakeoffChannel} from './IslandDetails.ts';
 export const wantsNightMooring=(hour:number)=>hour>=18||hour<6;
 
 /** Overnight slots sit behind the breakwater heads or beside a dedicated island jetty. */
@@ -21,30 +23,13 @@ const berthOrigin=-6000;
 const blockedShipEdges=new Set<number>();
 const shipEdge=(a:number,b:number)=>Math.min(a,b)*berthSize*berthSize+Math.max(a,b);
 let slots:NightSlot[]|undefined,berthGrid:Uint8Array|undefined;
-const bayIslands=islands.filter(d=>d.id==='harbor'||d.id==='town');
-const bayWalls=bayIslands.flatMap(d=>breakwaterLayout(d).flatMap(arm=>arm.points.slice(1).map((end,i)=>({start:arm.points[i],end}))));
-const boatPiers=bayIslands.flatMap(d=>quayFingers(d).map(p=>({start:p,end:{x:p.x-p.nx*58,z:p.z-p.nz*58}})));
-const piers=[...bayWalls,...boatPiers,...mooringSites.map(s=>({start:{x:s.shoreX,z:s.shoreZ},end:s}))];
-const pineQuay=mooringSites.find(s=>s.id==='pine')!;
-piers.push({start:{x:pineQuay.x-44,z:pineQuay.z},end:{x:pineQuay.x+44,z:pineQuay.z}});
 const berthPoint=(cell:number)=>new T.Vector3(berthOrigin+cell%berthSize*berthStep,0,berthOrigin+Math.floor(cell/berthSize)*berthStep);
-export function safeShipWater(x:number,z:number,clearance=27){
- if(Math.abs(x)>5860||z< -5920||z>5860)return false;
- for(const {start,end} of piers){
-  if(Math.abs(x-start.x)>280||Math.abs(z-start.z)>280)continue;
-  const dx=end.x-start.x,dz=end.z-start.z;
-  const along=T.MathUtils.clamp(((x-start.x)*dx+(z-start.z)*dz)/(dx*dx+dz*dz),0,1);
-  if(Math.hypot(x-start.x-along*dx,z-start.z-along*dz)<clearance)return false;
- }
- const margin=clearance*23/27;
- return [-margin,margin].every(dx=>[-margin,margin].every(dz=>allLandforms.every(land=>terrainHeight(land,x+dx,z+dz)<-2.5)));
-}
 function shipGrid(){
  if(berthGrid)return berthGrid;
  berthGrid=new Uint8Array(berthSize*berthSize);
  for(let cell=0;cell<berthGrid.length;cell++){
   const {x,z}=berthPoint(cell);
-  if(safeShipWater(x,z))berthGrid[cell]=1;
+  if(!flightLane(x,z)&&safeShipWater(x,z))berthGrid[cell]=1;
  }
  return berthGrid;
 }
@@ -69,7 +54,7 @@ export function clearShipPassage(a:T.Vector3,b:T.Vector3){
  const samples=Math.max(1,Math.ceil(a.distanceTo(b)/12));
  for(let i=1;i<=samples;i++){
   const x=T.MathUtils.lerp(a.x,b.x,i/samples),z=T.MathUtils.lerp(a.z,b.z,i/samples);
-  if(!safeShipWater(x,z))return false;
+  if(flightLane(x,z)||!safeShipWater(x,z))return false;
  }
  return true;
 }

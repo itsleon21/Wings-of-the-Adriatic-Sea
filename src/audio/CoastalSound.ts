@@ -7,3 +7,16 @@ export function coastalSound(position:{x:number;y:number;z:number},moored=false)
  const jetty=Math.max(0,1-berthDistance/320)*fade;
  return {coast:Math.max(shore*fade,jetty),surf:moored?.21:Math.max(shore*fade*.075,jetty*.15),bird:Math.max(shore*fade,jetty,moored?.8:0)};
 }
+
+// Smooth long and short sets of breakers. Night reduces calls, not shore wash.
+export function shoreMix(time:number,night:number,rain:number,wind:number){
+ const weather=Math.max(0,Math.min(1,rain));
+ const breeze=Math.max(0,Math.min(1,wind/10));
+ const surge=.5+.5*Math.sin(time*.79+.63*Math.sin(time*.22));
+ const sets=.5+.5*Math.sin(time*.29+.8);
+ return {
+  surf:(.72+.31*surge*surge+.14*sets)*(.94+.19*breeze+.15*weather),
+  birds:(1-.94*night)*(1-.84*weather),
+  woodland:.68+.53*breeze+.15*sets
+ };
+}

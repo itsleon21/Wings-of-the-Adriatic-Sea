@@ -1,3 +1,4 @@
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {inCoralClearing} from './CoralBonfire.ts';
 import {foliateCrown} from './PlantGeometry.ts';
 import {roomLight} from './WindowLight.ts';
@@ -14,9 +15,83 @@ function lodge(root:T.Group,blockers:T.Box3[],d:IslandDefinition,lx:number,lz:nu
  const footing=new T.Mesh(new T.BoxGeometry(13,y-bottom,11),new T.MeshStandardMaterial({color:0xb5a68c,roughness:.98}));
  footing.name='Lighthouse island / lodge footing';
  footing.position.set(x,(y+bottom)/2,z);footing.castShadow=footing.receiveShadow=true;root.add(footing);
- const house=new T.Mesh(new T.BoxGeometry(12,9,10),new T.MeshStandardMaterial({color:0xe9d9b7,roughness:.95}));house.position.set(x,y+4.5,z);house.castShadow=house.receiveShadow=true;root.add(house);
- const roof=new T.Mesh(new T.ConeGeometry(10,6,4),new T.MeshStandardMaterial({color:0xb65b39,roughness:.94}));roof.position.set(x,y+11,z);roof.rotation.y=Math.PI/4;roof.castShadow=true;root.add(roof);
- for(const dx of[-3,3]){const window=new T.Mesh(new T.BoxGeometry(2,3,.15),new T.MeshStandardMaterial({color:0x425d59,roughness:.7,emissive:roomLight(x*11+z*7+dx),emissiveIntensity:0}));window.userData.nightWindow=true;window.position.set(x+dx,y+5,z+5.1);root.add(window);}
+ // Lit windows and an opaque shell are each a single batch per cottage.
+ const panes:T.BufferGeometry[]=[],shell:T.BufferGeometry[]=[];
+ const white=0xf1deba,stone=0xe6d2a7,wood=0x624436,trim=0xcbb896;
+ const clay=lx>0?0x9b4227:lz<0?0xba643e:0xab4930;
+ const add=(g:T.BufferGeometry,color:number,px:number,py:number,pz:number)=>{
+  g.translate(px,py,pz);
+  if(!color){panes.push(g);return;}
+  const tint=new T.Color(color),rgb=new Float32Array(g.attributes.position.count*3);
+  for(let i=0;i<rgb.length;i+=3)tint.toArray(rgb,i);
+  g.setAttribute('color',new T.BufferAttribute(rgb,3));shell.push(g);
+ };
+ const box=(c:number,px:number,py:number,pz:number,w:number,h:number,l:number)=>
+  add(new T.BoxGeometry(w,h,l),c,px,py,pz);
+ // Stone plinth with broken courses. Only build faces exposed downhill.
+ const masonry=[0xab9678,0xc0af94,0xcab99e,0xb7a389,0xb0a38c];
+ for(let side=0;side<4;side++){
+  const along=side%2===0,sign=side<2?1:-1,half=along?6.5:5.5;
+  for(let row=0;row<Math.ceil((y-bottom)/.86);row++){
+   const top=-row*.86;
+   for(let start=-half-(row%2)*.99;start<half;start+=2.04){
+    const a=Math.max(-half,start),b=Math.min(half,start+2.04);
+    if(b-a<.12)continue;
+    const u=(a+b)*.5,v=(along?5.52:6.52)*sign;
+    const dx=along?u:v,dz=along?v:u;
+    if(y+top<terrainHeight(d,x+dx,z+dz)-.85)continue;
+    const w=b-a-.045;
+    box(masonry[(side*3+row*7+Math.floor(a+half))%masonry.length],dx,top-.42,dz,along?w:.18,.813,along?.18:w);
+   }
+  }
+ }
+ box(stone,0,-.08,0,13.58,.32,11.58);
+ box(white,0,4.45,0,12,9,10);
+ box(stone,0,.39,0,12.3,.8,10.3);
+ box(wood,0,8.9,0,12.92,.3,10.75);
+ // A pitched terracotta roof with two filled gables, distinct eaves and a ridge cap.
+ const angle=Math.atan2(3.4,5);
+ for(const side of [-1,1]){
+  const gable=new T.Shape();gable.moveTo(-5,0);gable.lineTo(5,0);gable.lineTo(0,3.4);gable.closePath();
+  const wall=new T.ShapeGeometry(gable);wall.rotateY(side*Math.PI/2);
+  add(wall,white,side*6,8.92,0);
+  const roof=new T.BoxGeometry(13.42,.39,6.85);roof.rotateX(angle*side);
+  add(roof,clay,0,10.56,side*2.75);
+  for(let i=1;i<7;i++){
+   const rib=new T.BoxGeometry(13.45,.11,.185);rib.rotateX(angle*side);
+   add(rib,0xb45c39,0,12.67-i*.55,side*i*.81);
+  }
+ }
+ box(clay,0,12.52,0,13.5,.5,.56);
+ box(white,3.4,11.9,1.85,1.26,3.45,1.24);
+ box(clay,3.4,13.55,1.85,1.54,.47,1.51);
+ // Local u is horizontal along a wall, depth is measured from the plaster.
+ for(let side=0;side<4;side++){
+  const along=side%2===0,sign=side<2?1:-1;
+  const wall=(c:number,u:number,h:number,offset:number,w:number,t:number,depth:number)=>{
+   const v=sign*((along?5:6)+offset);
+   box(c,along?u:v,h,along?v:u,along?w:depth,t,along?depth:w);
+  };
+  for(const u of [-3,3]){
+   wall(wood,u,5.1,.045,2.2,3.4,.2);
+   wall((side+u+5)%3===0?0x304343:0,u,5.1,.156,1.85,3.1,.06);
+   wall(trim,u,5.1,.219,.12,3.15,.09);
+   wall(trim,u,5.62,.221,1.9,.115,.1);
+   wall(stone,u,3.37,.165,2.62,.27,.72);
+   wall(stone,u,6.92,.09,2.51,.31,.42);
+   for(const d of [-1,1])wall(0xb9ac8a,u+d*1.56,5.12,.125,.81,3.26,.22);
+  }
+  if(side===0||side===3){
+   wall(wood,0,2.23,.23,2.21,4.55,.45);
+   wall(stone,0,4.6,.26,2.7,.36,.58);
+  }
+ }
+ const solid=new T.Mesh(mergeGeometries(shell)!,new T.MeshStandardMaterial({vertexColors:true,roughness:.86}));
+ solid.name='Lighthouse / tiled cottage';solid.castShadow=solid.receiveShadow=true;
+ const windows=new T.Mesh(mergeGeometries(panes)!,new T.MeshStandardMaterial({color:0x365258,roughness:.42,emissive:roomLight(x*11+z*7),emissiveIntensity:0}));
+ windows.userData.nightWindow=true;
+ for(const mesh of [solid,windows]){mesh.position.set(x,y,z);root.add(mesh);}
+ for(const part of [...panes,...shell])part.dispose();
  blockers.push(new T.Box3(new T.Vector3(x-7,bottom,z-6),new T.Vector3(x+7,y+14,z+6)));
 }
 

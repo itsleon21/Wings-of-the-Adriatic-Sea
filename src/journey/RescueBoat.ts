@@ -24,7 +24,7 @@ export class RescueBoat{
   this.marker=new T.Mesh(new T.ShapeGeometry(shape),new T.MeshBasicMaterial({color:0xffdb38,transparent:true,opacity:1,depthWrite:false,side:T.DoubleSide,toneMapped:false}));
   this.marker.name='Rescue / flashing triangle';this.marker.position.y=15;this.marker.visible=false;this.root.add(this.marker);
  }
- update(dt:number,searching:boolean,camera:T.Camera){this.time+=dt;this.boat.position.y=.22*Math.sin(this.time*1.3);this.boat.rotation.z=.035*Math.sin(this.time);
+ update(dt:number,searching:boolean,camera:T.Camera){this.time+=dt;this.boat.position.y=.105*Math.sin(this.time*.88);this.boat.rotation.z=.014*Math.sin(this.time*.74);
   this.marker.visible=searching;this.marker.position.y=15+Math.sin(this.time*2.7)*1.3;this.marker.quaternion.copy(camera.quaternion);this.marker.material.opacity=.35+.65*(.5+.5*Math.sin(this.time*6));
  }
 }

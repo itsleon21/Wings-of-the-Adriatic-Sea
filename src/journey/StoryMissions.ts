@@ -40,7 +40,7 @@ export const storyJobs:StoryJob[]=[
     title:'离船后重新起飞',target:pirateDeparture,brief:'向南滑离渔船，在开阔海面加速起飞。'},
    {...fly('cove','辨认拱门外的旧浮筒','旧浮筒证明飞行员曾抵达湾口。浮筒旁有一条通往栈桥的旧绳索。',85),
     target:{x:pirateWreck.x,y:85,z:pirateWreck.z},radius:190,brief:'从海蚀拱门外侧低空搜索旧浮筒。'},
-   {...dock('cove','靠泊后取回邮袋','你在栈桥旁取回密封邮袋。里面是药品签收单和一封未寄出的信。'),brief:'在湾内着水，再按 F 靠泊取回邮袋。'},
+   {...dock('cove','靠泊后取回邮袋','你在栈桥旁取回密封邮袋。里面是药品签收单和一封未寄出的信。'),brief:'在洞外海面着水，穿过岩洞滑入内湾，按 F 靠泊取回邮袋。'},
    {...dock('town','交付迟到的签收单','档案员核实药品已经送达，并把旧航线和最后一封信归档。'+airPirateLetter),brief:'将邮袋送到风车小镇栈桥。'},
   ]},
  {id:'pine-fort-return',arc:'松岬旧航线',chapter:1,from:'harbor',to:'pine',title:'断墙下的归航',

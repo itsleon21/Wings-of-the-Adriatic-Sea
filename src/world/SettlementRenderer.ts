@@ -1,3 +1,4 @@
+import {roofscape} from './Roofscape.ts';
 import {SettlementLights} from './SettlementLights.ts';
 import {millBearing} from './CoastalLandmarkSites.ts';
 import {windmillSailGeometry} from './WindmillSails.ts';
@@ -74,9 +75,12 @@ export class SettlementRenderer {
   }
   const foundations=new T.InstancedMesh(new T.BoxGeometry(1,1,1),new T.MeshStandardMaterial({color:0xb9af95,roughness:.95}),layout.houses.length);foundations.name=`${definition.id} / individual plot foundations`;foundations.receiveShadow=true;
   layout.houses.forEach((p,i)=>{const height=Math.max(.65,p.ground-p.low+.6);dummy.position.set(p.x,p.ground-height/2,p.z);dummy.rotation.set(0,p.angle,0);dummy.scale.set(p.width*1.035,height,p.depth*1.035);dummy.updateMatrix();foundations.setMatrixAt(i,dummy.matrix);});
-  this.root.add(foundations);this.streets(layout,blockers);this.furniture=buildHarborDetail(definition,layout);this.root.add(this.furniture);
-  const millParts:T.BufferGeometry[]=[],mills=layout.houses.filter(p=>p.kind.startsWith('HouseMill')),prepared=mills.map(p=>{const seed=Math.round(p.x*13+p.z*17),family=((seed%6)+6)%6,yaw=millBearing(definition,p.x,p.z),shaftAngle=Math.atan2(Math.sin(yaw-p.angle)/p.width,Math.cos(yaw-p.angle)/p.depth);return{p,seed,yaw,shaftAngle,model:windmillArchitecture(family,seed,shaftAngle)};});
-  for(const style of[0,1,2]){
+  this.root.add(foundations,roofscape(layout.houses,blockers));this.streets(layout,blockers);this.furniture=buildHarborDetail(definition,layout);this.root.add(this.furniture);
+  const millParts:T.BufferGeometry[]=[],mills=layout.houses.filter(p=>p.kind.startsWith('HouseMill')),prepared=mills.map(p=>{const seed=Math.round(p.x*13+p.z*17),family=((seed%6)+6)%6,yaw=millBearing(definition,p.x,p.z),shaftAngle=Math.atan2(Math.sin(yaw-p.angle)/p.width,Math.cos(yaw-p.angle)/p.depth);const model=windmillArchitecture(family,seed,shaftAngle);
+   if(family===2)model.sailStyle=3;
+   if(family===4&&seed%2)model.sailStyle=5;
+   return{p,seed,yaw,shaftAngle,model};});
+  for(const style of[0,1,2,3,5]){
    const plots=prepared.filter(v=>v.model.sailStyle===style);if(!plots.length)continue;
    const mesh=new T.InstancedMesh(windmillSailGeometry(style),new T.MeshStandardMaterial({vertexColors:true,roughness:.87,side:T.DoubleSide}),plots.length),slots:{base:T.Matrix4;phase:number;speed:number}[]=[];
    mesh.name=definition.id+' / working mill-house sails / '+style;mesh.castShadow=mesh.receiveShadow=true;
@@ -85,7 +89,7 @@ export class SettlementRenderer {
     model.geometry.computeBoundingBox();blockers.push(model.geometry.boundingBox!.clone());
     const wind=new T.Vector3(Math.sin(yaw),0,Math.cos(yaw)),localWind=new T.Vector3(Math.sin(shaftAngle),0,Math.cos(shaftAngle)),reach=Math.hypot(localWind.x*p.width,localWind.z*p.depth)*model.shaft;
     dummy.position.set(p.x+wind.x*reach,p.ground+p.height/2+model.hubY*p.height,p.z+wind.z*reach);
-    let radius=Math.min(p.width*.72,p.height*.44);const neighbours=layout.houses.filter(q=>q!==p&&Math.hypot(q.x-dummy.position.x,q.z-dummy.position.z)<42);
+    let radius=Math.min(p.width*.94,p.height*.66);const neighbours=layout.houses.filter(q=>q!==p&&Math.hypot(q.x-dummy.position.x,q.z-dummy.position.z)<42);
     for(let attempt=0;attempt<6;attempt++){let clash=false;for(const q of neighbours)for(let a=0;a<32;a++){const theta=a*Math.PI/16,x=dummy.position.x+Math.cos(theta)*radius*wind.z,z=dummy.position.z-Math.cos(theta)*radius*wind.x,y=dummy.position.y+Math.sin(theta)*radius;if(y>q.low&&y<q.ground+q.height*1.58&&plotContains(q,x,z,1.4))clash=true;}if(!clash)break;radius*=.88;}
     dummy.rotation.set(0,yaw,0);dummy.scale.setScalar(radius);dummy.updateMatrix();slots.push({base:dummy.matrix.clone(),phase:i*2.399,speed:.16+((seed%13+13)%13)*.012});
    }
@@ -129,9 +133,10 @@ export class SettlementRenderer {
    block.bounds.union(batch.bounds);
   }
  }
+ get nightWindowSites(){return this.nightLights.windowSites;}
  get nightLampSites(){return this.nightLights.lampSites;}
  get lightStatus(){return this.nightLights.status;}
- setNightness(value:number){this.nightLights.setNightness(value);}
+ setNightness(value:number,windows=1){this.nightLights.setNightness(value,windows);}
  updateLOD(position:T.Vector3,projectionScale=1){
   this.nightLights.updateView(position);
   this.furniture.visible=Math.hypot(position.x-this.definition.x,position.z-this.definition.z)<1250;

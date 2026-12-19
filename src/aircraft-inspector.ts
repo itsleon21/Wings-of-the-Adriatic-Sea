@@ -1,4 +1,5 @@
 import './playtest-session';
+import {panelLayout} from './aircraft/CockpitInstruments.ts';
 import {Workshop,configuredParts} from './upgrades/Workshop';
 import {installedAppearance} from './upgrades/InstalledAppearance';
 import {raceAircraftCatalog} from './race/RaceAircraft.ts';
@@ -24,7 +25,7 @@ app.innerHTML=`<div id="model-viewport"></div>
 <div class="hangar-rail" aria-hidden="true">HANGAR No. 01 <span>ADRIATIC COAST · ITALIA</span></div><section class="model-title"><div>CHOOSE YOUR WINGS</div><h1 id="aircraft-title"></h1><p id="aircraft-subtitle"></p></section>
 <section class="fleet" aria-label="选择飞机">${fleetCatalog.map(plane=>`<button class="fleet-choice" data-aircraft="${plane.id}" aria-pressed="false"><span class="fleet-number">${plane.number}</span><span class="fleet-copy"><strong>${plane.name}</strong><small>${plane.subtitle}</small></span><span class="fleet-speed"><b>${cruiseKmh(plane)}</b><small>巡航 KM/H</small></span><span class="fleet-check" aria-hidden="true">✓</span></button>`).join('')}<p class="fleet-note" id="aircraft-description"></p></section>
 <a class="hangar-workshop-entry" href="./?workshop=1" id="workshop-entry">改装工坊 <span>部件 · 配置 · 试飞 ↗</span></a><aside class="aircraft-specs"><div class="specs-heading">AIRCRAFT DATA</div><span>翼展 <b id="span-value"></b></span><span>机长 <b id="length-value"></b></span><span>驾驶风格 <b class="handling-value" id="handling-value"></b></span></aside>
-<footer><div class="views" role="group" aria-label="观察视角"><button data-view="beauty" aria-pressed="true">透视</button><button data-view="top" aria-pressed="false">顶视</button><button data-view="side" aria-pressed="false">侧视</button><button data-view="front" aria-pressed="false">正视</button><button data-view="engine" aria-pressed="false">发动机</button></div><label><input type="checkbox" id="rotor"> 转动螺旋桨</label><label class="departure-site">起点 <select id="departure-site" aria-label="出发地点"><option value="">港口基地栈桥（默认）</option>${mooringSites.map(s=>`<option value="${s.id}">${s.name}</option>`).join('')}</select></label><button id="select-aircraft" class="depart">驾驶这架出发 <span>↗</span></button></footer>
+<footer><div class="views" role="group" aria-label="观察视角"><button data-view="beauty" aria-pressed="true">透视</button><button data-view="top" aria-pressed="false">顶视</button><button data-view="side" aria-pressed="false">侧视</button><button data-view="front" aria-pressed="false">正视</button><button data-view="engine" aria-pressed="false">发动机</button><button data-view="panel" aria-pressed="false">仪表</button></div><label><input type="checkbox" id="rotor"> 转动螺旋桨</label><label class="departure-site">起点 <select id="departure-site" aria-label="出发地点"><option value="">港口基地栈桥（默认）</option>${mooringSites.map(s=>`<option value="${s.id}">${s.name}</option>`).join('')}</select></label><button id="select-aircraft" class="depart">驾驶这架出发 <span>↗</span></button></footer>
 <span class="model-stage-label" aria-hidden="true">CRAFTED TO FLY <i>03 / THE FLEET COLLECTION</i></span><span id="view-hint">拖动旋转 · 滚轮缩放</span><div id="loading" role="status">正在准备飞机…</div>`;
 const text=(id:string,value:string)=>{document.getElementById(id)!.textContent=value;};
 function updateSelection(){
@@ -80,28 +81,46 @@ if(!WebGL.isWebGL2Available()){
  function resize(){
   renderer.setSize(innerWidth,innerHeight);perspective.aspect=innerWidth/innerHeight;perspective.updateProjectionMatrix();
   const stageWidth=innerWidth>900?innerWidth-360:innerWidth,stageHeight=Math.max(180,innerHeight-(innerWidth>900?126:310)),stageLeft=innerWidth>900?360:0,stageTop=innerWidth>900?64:42;
+  if(view==='panel'){
+   const {dials}=panelLayout(selected.id);
+   const halfWidth=(Math.abs(dials[0].x)+dials[0].radius)*1.25;
+   const halfHeight=selected.id==='s6'||selected.id==='gloster6'?.158:.126;
+   const reach=panelDistance();
+   perspective.fov=T.MathUtils.radToDeg(2*Math.atan(innerHeight*Math.max(halfWidth/stageWidth,halfHeight/stageHeight)/reach));
+  }
   const horizontal=view==='side'?selected.length:selected.span,vertical=view==='top'?selected.length:3.6;
-  const half=Math.max(vertical/2+.45,horizontal/(stageWidth/stageHeight)/2+.45)*innerHeight/stageHeight;
+  const half=Math.max(vertical/2+(view==='top'&&selected.id==='redwing'?.86:.45),horizontal/(stageWidth/stageHeight)/2+.45)*innerHeight/stageHeight;
   orthographic.left=-half*innerWidth/innerHeight;orthographic.right=half*innerWidth/innerHeight;orthographic.top=half;orthographic.bottom=-half;orthographic.updateProjectionMatrix();
   const offsetX=innerWidth/2-stageLeft-stageWidth/2,offsetY=innerHeight/2-stageTop-stageHeight/2;
   perspective.setViewOffset(innerWidth,innerHeight,offsetX,offsetY,innerWidth,innerHeight);orthographic.setViewOffset(innerWidth,innerHeight,offsetX,offsetY,innerWidth,innerHeight);
  }
 
+ function panelDistance(){return selected.id==='m5'?.70:selected.id==='mc72'?.31:selected.id==='redwing'?.64:.27;}
  function chooseView(next:string){
-  view=next;const orbit=view==='beauty'||view==='engine';camera=orbit?perspective:orthographic;controls.enabled=orbit;floor.visible=view==='beauty';
+  view=next;const orbit=view==='beauty'||view==='engine';camera=orbit||view==='panel'?perspective:orthographic;controls.enabled=orbit;floor.visible=view==='beauty';
   if(orbit){
    controls.minDistance=view==='engine'?1.8:7;controls.maxDistance=view==='engine'?10:28;controls.reset();
    if(view==='beauty'){
     controls.target.copy(focus);
     if(selected.id==='mc72')perspective.position.set(-1.43,.37,-.70).multiplyScalar(selected.span).add(focus);
+    else if(selected.id==='redwing')perspective.position.set(-12.8,6.55,-13.5);
     else perspective.position.set(-selected.span*(racing?1.20:1.04),selected.span*.34,-selected.span*(racing?1.20:1.04));
     controls.update();
    }
-   if(view==='engine'){controls.target.fromArray(selected.engineFocus);perspective.position.copy(controls.target).add(new T.Vector3(-3.4,.8,selected.id==='m5'?3.1:-2.9));controls.update();}
+   if(view==='engine'){controls.target.fromArray(selected.engineFocus);perspective.position.copy(controls.target).add(selected.id==='redwing'?new T.Vector3(-3.94,.96,-3.38):new T.Vector3(-3.4,.8,selected.id==='m5'?3.1:-2.9));controls.update();}
+  }
+  perspective.near=view==='panel'?.01:.05;
+  perspective.fov=32;
+  if(view==='panel'){
+   const {z,dials}=panelLayout(selected.id);
+   const y=dials[0].y;
+   const reach=panelDistance();
+   perspective.position.set(0,y+reach*.35,z+reach);
+   perspective.lookAt(0,y,z);
   }
   if(view==='top'){orthographic.position.set(0,20,focus.z);orthographic.up.set(0,0,-1);}else if(view==='side'){orthographic.position.set(-20,focus.y,focus.z);orthographic.up.set(0,1,0);}else if(view==='front'){orthographic.position.set(0,focus.y,-20);orthographic.up.set(0,1,0);}
   orthographic.lookAt(focus);resize();for(const button of document.querySelectorAll<HTMLButtonElement>('[data-view]'))button.setAttribute('aria-pressed',String(button.dataset.view===view));
-  text('view-hint',orbit?'拖动旋转 · 滚轮缩放':'正交视图 · 切换透视可自由旋转');
+  text('view-hint',view==='panel'?'地面仪表 · 勾选转动螺旋桨查看转速':orbit?'拖动旋转 · 滚轮缩放':'正交视图 · 切换透视可自由旋转');
  }
  for(const button of document.querySelectorAll<HTMLButtonElement>('[data-view]'))button.addEventListener('click',()=>chooseView(button.dataset.view!));
  const model=new AircraftModel(selected.id);scene.add(model.root);shadows.setAircraft(model.root);
@@ -117,7 +136,7 @@ if(!WebGL.isWebGL2Available()){
  for(const button of document.querySelectorAll<HTMLButtonElement>('.fleet-choice'))button.addEventListener('click',()=>{void chooseAircraft(button.dataset.aircraft as AircraftId);});
  window.addEventListener('resize',resize);resize();void chooseAircraft(selected.id);
  const rotor=document.querySelector<HTMLInputElement>('#rotor')!;let previous=performance.now(),frames=0,frameStart=previous,animation=0;
- function render(now:number){const dt=Math.min(.05,(now-previous)/1000);previous=now;if(controls.enabled)controls.update();model.update(dt,rotor.checked?.75:0,0,0,0);shadows.update(renderer,scene,focus,shadowDirection,0,rotor.checked||model.rotor.angularSpeed>0);renderer.render(scene,camera);frames++;if(now-frameStart>1000){document.querySelector<HTMLElement>('#model-viewport')!.dataset.fps=(frames*1000/(now-frameStart)).toFixed(1);frames=0;frameStart=now;}animation=requestAnimationFrame(render);}
+ function render(now:number){const dt=Math.min(.05,(now-previous)/1000);previous=now;if(controls.enabled)controls.update();model.update(dt,rotor.checked?.75:0,0,0,0);model.updateInstruments(dt,0,0,true,rotor.checked?.75:0);shadows.update(renderer,scene,focus,shadowDirection,0,rotor.checked||model.rotor.angularSpeed>0);renderer.render(scene,camera);frames++;if(now-frameStart>1000){document.querySelector<HTMLElement>('#model-viewport')!.dataset.fps=(frames*1000/(now-frameStart)).toFixed(1);frames=0;frameStart=now;}animation=requestAnimationFrame(render);}
  animation=requestAnimationFrame(render);
  window.addEventListener('pagehide',()=>{request++;cancelAnimationFrame(animation);controls.dispose();model.dispose();floor.geometry.dispose();(floor.material as T.Material).dispose();key.shadow.dispose();shadows.dispose();environment.dispose();renderer.dispose();window.removeEventListener('resize',resize);},{once:true});
 }

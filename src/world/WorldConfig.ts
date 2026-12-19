@@ -167,7 +167,13 @@ export function coralBedHeight(d:IslandDefinition,x:number,z:number){
  for(const [i,c] of coralIslets.entries()){
   const a=Math.atan2((v-c.z)/c.rz,(u-c.x)/c.rx),r=Math.hypot((u-c.x)/c.rx,(v-c.z)/c.rz)/(1+.055*Math.sin(a*5+i*2)+.025*Math.cos(a*9));
   const sand=-7+12*(1-smooth(.60,1.15,r)),dune=-7+(c.peak+7)*Math.exp(-r*r*5.4);
-  h=Math.max(h,Math.min(sand+Math.max(0,dune-5),-30+58*(1-smooth(1.09,1.48,r))));
+  // Keep the beach, pier and collision geometry intact. Only vary submerged
+  // channels below the tide line, joining the old narrow drop-off to the shelf.
+  const shelf=smooth(.91,1.13,r);
+  const spur=Math.sin(a*4.0+i*4.1)+.47*Math.sin(a*9.0+r*8.7)+.32*Math.cos(a*14.0-r*4.5);
+  const sandbars=sand+Math.max(0,dune-5)+shelf*(1.08*spur+.77*Math.sin(19*r+3*spur));
+  const drop=smooth(1.02,1.61+.099*spur,r);
+  h=Math.max(h,sandbars-(30+sandbars)*drop);
  }
  for(const [a,b] of coralReefLinks){const p=coralIslets[a],q=coralIslets[b],dx=(q.x-p.x)*d.rx,dz=(q.z-p.z)*d.rz,ox=x-d.x-p.x*d.rx,oz=z-d.z-p.z*d.rz,t=Math.max(0,Math.min(1,(ox*dx+oz*dz)/(dx*dx+dz*dz))),distance=Math.hypot(ox-t*dx,oz-t*dz);h=Math.max(h,-1.5-4.5*smooth(7,29,distance)-24*smooth(30,68,distance));}
  return Math.min(d.height,h);
@@ -192,8 +198,11 @@ export function covePoint(d:IslandDefinition,x:number,z:number){return{x:d.x-(z-
 export function coveLocal(d:IslandDefinition,x:number,z:number){return{x:d.x+(z-d.z),z:d.z-(x-d.x)};}
 export const coveCave=Object.freeze({minX:220,maxX:365,z:-55,halfWidth:52});
 export function coveRoofBottom(z:number,x=290){
- const t=(z-coveCave.z)/coveCave.halfWidth,shaped=t+.10*Math.sin(Math.PI*t),envelope=Math.max(0,1-t*t);
- return -7+68*Math.sqrt(Math.max(0,1-shaped*shaped))+envelope*(4*Math.sin(z*.12+x*.041)+3*Math.cos(z*.21-x*.033));
+ const t=(z-coveCave.z)/coveCave.halfWidth,shaped=t+.10*Math.sin(Math.PI*t);
+ const fracture=2.4*Math.sin(x*.23+z*.34)+1.6*Math.cos(x*.47-z*.18)+.95*Math.sin(z*.85+x*.62);
+ const shoulder=1-Math.abs(t);
+ const erosion=fracture+5*Math.sin(x*.093+z*.13)+3*Math.cos(z*.21-x*.053);
+ return -9+69*Math.sqrt(Math.max(0,1-shaped*shaped))+smooth(0,.18,shoulder)*erosion;
 }
 export function coveLandHeight(d:IslandDefinition,x:number,z:number){
  const lx=x-d.x,lz=z-d.z,angle=Math.atan2((lz-25)/.8,lx);
@@ -210,9 +219,9 @@ export function coveLandHeight(d:IslandDefinition,x:number,z:number){
  h+=smooth(28,100,inland)*(7*Math.sin(lx*.039+lz*.015)+5*Math.cos(lz*.043)+4*Math.sin(lx*.08)*Math.cos(lz*.065));
  const outer=Math.hypot(lx/(d.rx*(1+.065*Math.sin(angle*5)+.03*Math.sin(angle*11))),lz/(d.rz*(1+.065*Math.cos(angle*7))));
  h=Math.min(h, -30+(1-smooth(.84,1.025,outer))*158);
- // A gently sloping sand spit frames a water outlet towards the foreground.
- const mouth=(1-smooth(58,104,Math.abs(lx-35)))*smooth(108,205,lz);
- return Math.min(h,-9+(1-mouth)*150);
+ // A continuous saddle closes the lagoon above the old tidal outlet.
+ const saddle=(1-smooth(52,154,Math.abs(lx-35)))*smooth(142,217,lz)*(1-smooth(222,287,lz));
+ return h*(1-.48*saddle)+saddle*(9+4*Math.sin(lx*.06+lz*.04));
 }
 export function terrainHeight(d:IslandDefinition,x:number,z:number) {
  if(d.id==='harbor'&&!d.canonical){const p=harborLocal(d,x,z);return terrainHeight(canonicalHarbor(d),p.x,p.z);}
@@ -226,8 +235,9 @@ export function terrainHeight(d:IslandDefinition,x:number,z:number) {
   const p=d.canonical?{x,z}:coveLocal(d,x,z),lx=p.x-d.x,lz=p.z-d.z;
   const h=coveLandHeight(d,p.x,p.z);
   // The roof is a separate solid mesh: a height field cannot represent an overhang.
-  if(lx>150&&Math.abs(lz-coveCave.z)<coveCave.halfWidth)return Math.min(h,-8);
-  return h;
+  const bank=4*Math.sin(lx*.082+lz*.042)+2*Math.cos(lx*.18-lz*.1);
+  const channel=smooth(-35,40,lx)*(1-smooth(42,67,Math.abs(lz-coveCave.z)+bank));
+  return Math.min(h, -14+(1-channel)*160);
  }
  const lx=x-d.x,lz=z-d.z, angle=Math.atan2(lz/d.rz,lx/d.rx);
  // The town is a broad, lopsided headland; the base retains its compact horseshoe.

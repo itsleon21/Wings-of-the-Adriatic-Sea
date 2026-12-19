@@ -9,6 +9,25 @@ export const mc72Aircraft:AircraftDefinition={
  engineFocus:[0,.22,-3.5],propellerRadius:1.25,propellerDirection:1,cockpitEye:mc72CockpitEye,tuning:MC72FlightConfig,
 };
 
+// Game balance targets, not historical measurements.
+// The open-water MC.72 uses its own long-run record configuration.
+const courseConfig={...MC72FlightConfig,drag:.00070};
+
+// Convert the brief's ratings to rates and solve drag at full-power equilibrium.
+function profile(kmh:number,accel:number,roll:number,pitch:number,stability:number,assist:number,inertia:number,climb:number,water:number,stall:number,liftSpeed:number,cruiseSpeed:number){
+ const maxSpeed=kmh/3.6,thrust=14.5+Math.min(1.5,(accel-75)*.135),highSpeedPower=(accel-75)*.009;
+ const induced=.12*courseConfig.gravity*liftSpeed**2*(1/maxSpeed**2-1/cruiseSpeed**2);
+ const drag=(thrust*(1+highSpeedPower)-courseConfig.linearDrag*maxSpeed-induced)/maxSpeed**2;
+ return {maxSpeed,thrust,drag,liftSpeed,cruiseSpeed,attitudeResponse:pitch/32,
+  handling:{highSpeedPower,rollResponse:1.73+(roll-80)*.023+(roll-80)**2*.00078+(75-inertia)*.001,
+   yawGain:1+(90-stability)*.012,waterGain:water/95,climbGain:climb/85,
+   stallAid:(stall-60)/100,turnGain:assist/85}};
+}
+const s6=profile(530,85,80,85,95,85,75,85,85,85,34,112);
+const arrow=profile(540,75,95,90,80,90,65,75,80,80,32,109);
+const macchi=profile(710,100,65,70,90,65,100,100,75,65,35,113);
+function tune({handling,...values}:ReturnType<typeof profile>){return values;}
+
 export const raceAircraftCatalog:readonly AircraftDefinition[]=[
  {
   id:'s6',name:'Supermarine S.6',number:'R1',subtitle:'长弧保速',
@@ -16,9 +35,9 @@ export const raceAircraftCatalog:readonly AircraftDefinition[]=[
   span:9.7,length:7.87,color:0x22528c,modelFile:'race/s6.glb',engineFocus:[0,.3,-2.7],
   propellerRadius:1.2,propellerDirection:1,cockpitEye:[0,1.03,.66],
   tuning:Object.freeze({
-   ...MC72FlightConfig,id:'s6',thrust:15.1,maxSpeed:133,cruiseSpeed:112,liftSpeed:34,takeoffSpeed:38,
-   throttleRate:.29,hullOffset:1.82,floatHalfSpan:1.32,attitudeResponse:2.6,maxBank:.74,turnRate:.66,
-   raceHandling:{rollResponse:1.73,trackResponse:1.75,throttleResponse:2.8,turnDrag:.68,highSpeedPower:.025,arcSpeed:112,chicaneSpeed:100},
+   ...courseConfig,...tune(s6),id:'s6',takeoffSpeed:38,
+   throttleRate:.29,hullOffset:1.82,floatHalfSpan:1.40,maxBank:.74,turnRate:.66,
+   raceHandling:{...s6.handling,trackResponse:2.08,throttleResponse:2.8,turnDrag:.68,arcSpeed:112,chicaneSpeed:100},
   }),
  },
  {
@@ -27,18 +46,18 @@ export const raceAircraftCatalog:readonly AircraftDefinition[]=[
   span:9,length:8.23,color:0xc49a45,modelFile:'race/gloster6.glb',engineFocus:[0,.42,-2.15],
   propellerRadius:1.2,propellerDirection:1,cockpitEye:[0,1.09,.16],
   tuning:Object.freeze({
-   ...MC72FlightConfig,id:'gloster6',thrust:14.9,maxSpeed:131,cruiseSpeed:109,liftSpeed:32,takeoffSpeed:34.5,
-   waterDrag:.112,throttleRate:.36,hullOffset:1.82,floatHalfSpan:1.16,attitudeResponse:3.05,maxBank:.81,turnRate:.77,
-   raceHandling:{rollResponse:2.25,trackResponse:2.45,throttleResponse:3.65,turnDrag:1.66,highSpeedPower:0,arcSpeed:106.5,chicaneSpeed:114},
+   ...courseConfig,...tune(arrow),id:'gloster6',takeoffSpeed:34.5,
+   waterDrag:.112,throttleRate:.36,hullOffset:1.82,floatHalfSpan:1.16,maxBank:.81,turnRate:.77,
+   raceHandling:{...arrow.handling,trackResponse:2.45,throttleResponse:3.65,turnDrag:1.66,arcSpeed:106.5,chicaneSpeed:114},
   }),
  },
  {
   ...mc72Aircraft,number:'R3',subtitle:'直道冲刺',
   description:'滑跑较长，高速推力强。提早收油，走宽一些的入弯线，出弯回正后全力加速。',
   tuning:Object.freeze({
-   ...MC72FlightConfig,thrust:14.5,maxSpeed:144.5,cruiseSpeed:113,takeoffSpeed:41,
-   waterDrag:.163,throttleRate:.24,attitudeResponse:2.55,maxBank:.66,turnRate:.59,
-   raceHandling:{rollResponse:1.53,trackResponse:1.25,throttleResponse:1.85,turnDrag:1.2,highSpeedPower:.235,arcSpeed:107,chicaneSpeed:96},
+   ...courseConfig,...tune(macchi),takeoffSpeed:41,
+   waterDrag:.181,throttleRate:.205,maxBank:.66,turnRate:.59,
+   raceHandling:{...macchi.handling,trackResponse:1.25,throttleResponse:1.85,turnDrag:1.2,arcSpeed:100,chicaneSpeed:89},
   }),
  },
 ];
@@ -50,5 +69,5 @@ export const retiredM67:AircraftDefinition={
  description:'1929年意大利三叶桨竞速机。宽W18发动机罩、红色机身与铜色翼面散热器。',
  span:9.98,length:7.65,color:0xc53421,modelFile:'race/m67.glb',engineFocus:[0,0,-2.6],
  propellerRadius:1.2,propellerDirection:1,cockpitEye:[0,.65,1],
- tuning:Object.freeze({...MC72FlightConfig,id:'m67',thrust:16,maxSpeed:134,cruiseSpeed:113,liftSpeed:35,takeoffSpeed:39,hullOffset:1.60,floatHalfSpan:1.4,attitudeResponse:2.5,maxBank:.70}),
+ tuning:Object.freeze({...courseConfig,id:'m67',thrust:16,maxSpeed:134,cruiseSpeed:113,liftSpeed:35,takeoffSpeed:39,hullOffset:1.60,floatHalfSpan:1.4,attitudeResponse:2.5,maxBank:.70}),
 };

@@ -94,7 +94,7 @@ export class RaceField{
    r.model.root.position.lerpVectors(r.flight.previousPosition,r.flight.position,alpha);
    r.model.root.quaternion.slerpQuaternions(r.flight.previousOrientation,r.flight.orientation,alpha);
    const input=r.flight.surfaceInput;
-   r.model.update(dt,r.flight.throttle,input.roll,input.pitch,input.yaw,r.flight.airspeed,r.flight.state==='AIRBORNE',r.flight.state==='CRASHED');
+   r.model.update(dt,r.flight.shaftPower,input.roll,input.pitch,input.yaw,r.flight.airspeed,r.flight.state==='AIRBORNE',r.flight.state==='CRASHED');
   }
  }
  dispose(){

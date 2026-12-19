@@ -1,3 +1,5 @@
+import {fleetFittings} from '../rendering/FleetFittings.ts';
+import {dressRedwing,RedwingFilm,fitTailLight} from '../rendering/RedwingFinish.ts';
 import {mc72Preview} from './MC72Preview.ts';
 import {PropellerDynamics,propellerBlur,propellerVisualAdvance} from './PropellerDynamics.ts';
 import {createPropellerDisc,type PropellerLight} from './PropellerDisc.ts';
@@ -35,6 +37,7 @@ function disposeTree(root:T.Object3D) {
   for(const texture of textures)texture.dispose();for(const geometry of geometries)geometry.dispose();
 }
 export class AircraftModel {
+  readonly film=new RedwingFilm();
   readonly root=new T.Group();readonly rotor=new PropellerDynamics();
   private propeller=new T.Group();private propellers:T.Object3D[]=[];private ailerons:T.Object3D[]=[];private elevator?:T.Object3D;private rudder?:T.Object3D;
   private rotors:{disc:T.Mesh<T.RingGeometry,T.ShaderMaterial>;blades:T.Mesh[]}[]=[];
@@ -82,7 +85,7 @@ export class AircraftModel {
     make(new T.SphereGeometry(.45,16,8),dark,0,.28,m5?-1.4:.8).scale.set(.8,.25,1.2);return group;
   }
   async load(renderer?:T.WebGLRenderer,id:AircraftId=this.aircraftId):Promise<boolean>{
-    this.rotor.reset();
+    this.film.reset();this.rotor.reset();
     const request=++this.request;this.aircraftId=id;const plane=getAircraft(id);this.isLoading=true;this.assetStatus=`${plane.name} 模型加载中`;
     disposeTree(this.root);this.root.clear();this.riggingSockets=undefined;this.fittedSurfaces=undefined;this.instruments=undefined;this.ailerons=[];this.elevator=this.rudder=undefined;this.rotors=[];this.frameInterval=1/60;this.root.add(this.fallback());this.cacheNightMaterials();
     try{
@@ -94,7 +97,11 @@ export class AircraftModel {
       this.elevator=gltf.scene.getObjectByName('Elevator');this.rudder=gltf.scene.getObjectByName('Rudder');
       const prepared=prepareAircraftMeshes(gltf.scene,['s6','gloster6','m67','mc72'].includes(id),
         Math.min(8,renderer?.capabilities.getMaxAnisotropy()??4),this.skySpecular);
-      if(id==='redwing'&&typeof document!=='undefined'){this.instruments=new CockpitInstruments();gltf.scene.add(this.instruments.root);}
+      if(id==='redwing'){
+        dressRedwing(prepared,this.film);
+      }
+      fitTailLight(gltf.scene,this.film.night);
+      if(id!=='m67'&&typeof document!=='undefined'){this.instruments=new CockpitInstruments(id);this.instruments.root.visible=false;gltf.scene.add(this.instruments.root);}
       for(const pivot of this.propellers){
         hubFasteners(id,pivot);
         const blades=pivot.children.filter((part):part is T.Mesh=>
@@ -105,6 +112,7 @@ export class AircraftModel {
         pivot.add(disc);
         this.rotors.push({disc,blades});
       }
+      fleetFittings(gltf.scene,id);
       const retainedMaterials=new Set<T.Material>();
       gltf.scene.traverse(object=>{
         if(object instanceof T.Mesh)for(const material of Array.isArray(object.material)?object.material:[object.material])retainedMaterials.add(material);
@@ -147,6 +155,7 @@ export class AircraftModel {
     if(n===this.lastNightness&&specular===this.lastSpecular)return;
     this.lastNightness=n;this.lastSpecular=specular;
     this.skySpecular.value=specular;
+    this.film.night.value=T.MathUtils.smoothstep(n,.035,.79);
     for(const m of this.nightMaterials){
       if(m instanceof T.MeshPhysicalMaterial){
         m.specularIntensity=m.userData.baseSpecular*T.MathUtils.lerp(.40,1,specular);
@@ -155,7 +164,7 @@ export class AircraftModel {
       m.emissive.copy(m.userData.nightBaseEmission);
       m.emissiveIntensity=m.userData.nightBaseIntensity;
       if(n>0&&!m.transparent){
-        m.emissive.add(this.nightTint.copy(m.color).multiplyScalar(.010*n));
+        m.emissive.add(this.nightTint.copy(m.color).multiplyScalar(.019*n));
         m.emissiveIntensity=Math.max(1,m.emissiveIntensity);
       }
     }
@@ -181,6 +190,6 @@ export class AircraftModel {
     this.ailerons.forEach((object,i)=>object.rotation.x=(i===0?1:-1)*roll*.25);
     if(this.elevator)this.elevator.rotation.x=-pitch*.25;if(this.rudder)this.rudder.rotation.y=-yaw*.25;
   }
-  updateInstruments(dt:number,airspeed:number,altitude:number,visible=true){if(this.instruments){this.instruments.root.visible=visible;this.instruments.update(dt,airspeed,altitude,this.rotor.angularSpeed*60/(Math.PI*2));}}
+  updateInstruments(dt:number,airspeed:number,altitude:number,visible=true,throttle=0,climb=0,heat=0,pitch=0,roll=0){if(this.instruments){this.instruments.root.visible=visible;this.instruments.update(dt,airspeed,altitude,this.rotor.angularSpeed*60/(Math.PI*2),throttle,climb,heat,pitch,roll);}}
   dispose(){this.nightMaterials.clear();this.request++;disposeTree(this.root);this.root.clear();this.isLoading=false;}
 }

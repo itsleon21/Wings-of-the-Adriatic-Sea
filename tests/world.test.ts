@@ -9,6 +9,6 @@ test('core islands have distinct heights and retain navigable harbor bays',()=>{
  for(const d of islands){
   let peak=-30;for(let x=-d.rx;x<d.rx;x+=20)for(let z=-d.rz;z<d.rz;z+=20)peak=Math.max(peak,terrainHeight(d,d.x+x,d.z+z));
   assert.ok(peak>d.height*.7&&peak<=d.height+5,`${d.id}: ${peak}`);
-  assert.ok(terrainHeight(d,d.x+d.rx*3,d.z)<0);if(d.bay){const p=d.id==='town'?townPoint(d,d.x,d.z+d.rz*.65):d.id==='harbor'?{x:d.x-d.rz*.65,z:d.z}:covePoint(d,d.x,d.z+d.rz*.65);assert.ok(terrainHeight(d,p.x,p.z)<0);}
+  assert.ok(terrainHeight(d,d.x+d.rx*3,d.z)<0);if(d.bay){const p=d.id==='town'?townPoint(d,d.x,d.z+d.rz*.65):d.id==='harbor'?{x:d.x-d.rz*.65,z:d.z}:covePoint(d,d.x+290,d.z-55);assert.ok(terrainHeight(d,p.x,p.z)<0);}
  }
 });

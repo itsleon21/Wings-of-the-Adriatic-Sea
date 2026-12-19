@@ -170,3 +170,18 @@ The public build uses the archival Nataligino recording documented above.
 - 文件 `public/audio/harbor-ship-horn.mp3`
 - 来源 [Ship Horn - Fog Horn - Cruise Ship Grand Princess](https://freesound.org/people/coalcon/sounds/636075/)，由 coalcon 于 2022 年录制，采用 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)。
 - 游戏使用 Freesound 发布的高清 MP3。播放时根据船型略调速度，并随距离和方位改变音量、滤波与声像。
+
+## Surf 试飞版 · 近岸与海上云层
+
+以下文件由项目脚本生成。生成器使用固定随机种子，修改相关输入后从项目根目录重新运行对应命令，再执行 `npm test` 和 `npm run build`。
+
+| 输入 | 重建命令 | public/textures 中的产物 |
+| --- | --- | --- |
+| 岛屿位置、地形、水深、岸线遮光及军港岛晨间地平线 | `node --experimental-strip-types art/tools/coast.mjs` | coast-v1.bin |
+| 云体形状与多尺度密度侵蚀 | `node --experimental-strip-types art/tools/cloud_volume.mjs` | marine-clouds-v1.r8 |
+| 远处积云分布、厚度和三个入光方向的散射 | `node art/tools/cloud_bank.mjs` | marine-bank-v1.rgba |
+
+- 海床、沿岸光照与军港地平线按固定次序合并为一个 gzip 文件。托管时保留原始文件字节，不要把内部压缩声明成 HTTP 的 Content-Encoding。载入失败时使用同一套地形采样器现场重建。`tests/marine-atlas.test.ts` 逐字节比对地形采样结果。
+- 近云由 14 个 64³ 密度场组成。飞行时再计算穿云、遮光和向光散射。远方积云使用 4096 × 352 环形数据，离线沿深度积分 72 层，运行时按太阳方向、时间和天气重新着色。远景数据不能替代近处可穿越的云体。
+- 浅沙与海草变化仅参与光的衰减。调整港池视觉时应保留物理水深、浮力和岸浪采样，检查正午低角度看水的亮度、船体下暗部、夕阳亮带及雨夜灯影。
+- Intel Mac 试飞包由 `npm run package:mac -- --surf-preview` 构建。使用独立应用标识，默认直接进入红翼一号的精致画质试飞。

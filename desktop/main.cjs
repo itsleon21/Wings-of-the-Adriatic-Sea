@@ -9,6 +9,12 @@ const origin = 'adriatic://game';
 const root = resolve(__dirname, 'dist');
 const benchmark = process.argv.find(arg => /^--benchmark=(harbor|cloud|night)$/.test(arg))?.split('=')[1];
 const quality = process.argv.find(arg => /^--benchmark-quality=(high|ultra|balanced|performance)$/.test(arg))?.split('=')[1];
+const departure = process.argv.includes('--benchmark=departure');
+if (departure) {
+  // Keep the scripted flights out of the pilot's log and graphics settings.
+  app.setPath('userData', require('node:fs').mkdtempSync(resolve(app.getPath('temp'), 'adriatic-departure-')));
+  app.commandLine.appendSwitch('mute-audio');
+}
 const diagnostics = process.argv.includes('--gpu-report');
 app.commandLine.appendSwitch('force-high-performance-gpu');
 
@@ -92,12 +98,30 @@ function openGame() {
       }
     });
   }
-  const entry = benchmark || diagnostics ? '/index.html?' + parameters : '/launcher.html';
-  window.loadURL(origin + entry);
+  const home = '/index.html';
+  const entry = benchmark || diagnostics ? '/index.html?' + parameters : home;
+  if (departure) {
+    window.setContentSize(1440, 872);
+    window.webContents.once('did-finish-load', async () => {
+      try {
+        const script = require('node:fs').readFileSync(resolve(__dirname, 'departure-test.js'), 'utf8');
+        console.log('DEPARTURE ' + JSON.stringify(await window.webContents.executeJavaScript(script)));
+        app.quit();
+      } catch (err) {
+        console.error(err);
+        app.exit(1);
+      }
+    });
+    window.loadURL(origin + '/index.html?aircraft=redwing&quality=high&weather=sunny&launch=1');
+  } else window.loadURL(origin + entry);
   if (diagnostics) {
     window.webContents.once('did-finish-load', async () => {
       try {
-        const page = await window.webContents.executeJavaScript(`(() => {
+        const page = await window.webContents.executeJavaScript(`(async () => {
+          const start = performance.now();
+          while (!document.querySelector('#viewport canvas') && performance.now() - start < 30000) {
+            await new Promise(resolve => setTimeout(resolve, 50));
+          }
           const context = document.createElement('canvas').getContext('webgl2', {powerPreference:'high-performance'});
           const debug = context?.getExtension('WEBGL_debug_renderer_info');
           return { gameLoaded: !!document.querySelector('#viewport canvas'),

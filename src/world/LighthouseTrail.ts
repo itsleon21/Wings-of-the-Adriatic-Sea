@@ -56,7 +56,7 @@ export function buildLighthouseTrail(d:IslandDefinition,path:readonly T.Vector2[
    const y=T.MathUtils.lerp(3.3,h,Math.min(i/3,1));
    positions.push(x,y,z);
    const color=lane===0||lane===offsets.length-1?edge:limestone;
-   const tint=.97+.03*Math.sin(i*.81+lane*1.9);
+   const tint=(lane===0||lane===offsets.length-1?.68:.94)+.06*Math.sin(i*.81+lane*1.9);
    colors.push(color.r*tint,color.g*tint,color.b*tint);
    if(i>0&&lane>0){
     const a=i*offsets.length+lane;
@@ -69,6 +69,7 @@ export function buildLighthouseTrail(d:IslandDefinition,path:readonly T.Vector2[
  geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
  geometry.setIndex(indices);geometry.computeVertexNormals();
  const mesh=new T.Mesh(geometry,new T.MeshStandardMaterial({vertexColors:true,roughness:.96,side:T.DoubleSide}));
+ mesh.material.userData.trail=true;
  mesh.name='Lighthouse / winding limestone road from the jetty to the summit';
  mesh.receiveShadow=true;
  return mesh;

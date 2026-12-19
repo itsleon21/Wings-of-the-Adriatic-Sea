@@ -1,3 +1,5 @@
+import {homeMenu} from './Home';
+import {ChartCourse} from './ChartCourse';
 import {nearTourOrigin} from '../missions/GeographicCheckpoints';
 import {navalHarborInk} from './NavalHarborInk';
 import {drawChartAnchor,drawChartInk} from './ChartInk.ts';
@@ -21,6 +23,7 @@ export interface Actions{invertPitch:(enabled:boolean)=>void;time:(id:TimeId)=>v
 const names={ON_WATER:'水面待机',TAKEOFF_RUN:'水面滑跑',AIRBORNE:'空中巡航',LANDING:'着水减速',CRASHED:'飞行中断',RESETTING:'返回港口'};
 export class HUD {
  private maxGaugeSpeed=400;private flightStartedAt=0;
+ readonly course=new ChartCourse();
  private chartTarget?:NavigationTarget;
  private harborInk?:ReturnType<typeof navalHarborInk>;
  private raceMap?:{points:Checkpoint[];index:number;start:{x:number;z:number};line:readonly {position:{x:number;z:number}}[]};
@@ -33,7 +36,7 @@ export class HUD {
   app.innerHTML=`<div id="viewport"></div><div class="vignette"></div>
   <section class="heading-system play-ui" id="heading-system" aria-label="航向、坐标与目标导航"><div class="compass-meta"><span>航向 <b id="compass-value">090° E</b></span><span id="position-coordinates">X — · Z —</span></div><div class="compass-window" id="compass-window" aria-hidden="true"><div class="compass-tape" id="compass-tape">${compassMarks().map(mark=>`<span class="compass-mark ${mark.major?'major':''}" style="left:${mark.degree*6}px"><i></i><small>${mark.label}</small></span>`).join('')}</div><span class="compass-index"></span><span class="compass-target" id="compass-target" hidden><span id="compass-target-symbol">◆</span></span></div><div class="compass-objective" id="compass-objective" hidden><span class="objective-kind" id="objective-kind"></span><b id="objective-name"></b><span class="objective-distance" id="objective-distance"></span><small id="objective-bearing"></small></div></section>
   <header class="topbar"><div class="identity"><svg width="34" height="30" viewBox="0 0 40 32" aria-hidden="true"><path d="M20 20L2 4l5 17 13 7L33 21 38 4z" fill="currentColor"/><path d="M20 20V2" stroke="currentColor" stroke-width="2"/></svg><div><b>WINGS OF THE ADRIATIC</b><span>亚 德 里 亚 海 之 翼</span></div></div><div class="top-actions"><span class="aircraft-label">${aircraft.name}</span><a class="top-hangar" href="./aircraft.html?aircraft=${aircraft.id}">机库 ↗</a><span class="location" id="location">港口基地</span><label class="weather-selector time-selector"><span>时刻</span><select id="time-of-day" aria-label="时刻">${timeIds.map(id=>`<option value="${id}">${timePresets[id].name}</option>`).join('')}</select><small id="world-clock">08:00</small></label><label class="weather-selector"><span>天气</span><select id="weather" aria-label="天气">${weatherIds.map(id=>`<option value="${id}">${weatherPresets[id].name}</option>`).join('')}</select></label><button id="pause">暂停 <kbd>Esc</kbd></button></div></header>
-  <section class="intro" id="intro" aria-label="主菜单"><span class="intro-index">AERO CLUB / ADRIATIC • 1930</span><h1>亚德里亚海<br><em>之翼</em></h1><div class="home-subtitle">WINGS OF THE ADRIATIC</div><p>把海面当作跑道，向阳光中的群岛出发。</p><nav class="home-menu" aria-label="出发菜单"><button id="start"><small>01</small><strong>开始飞行</strong><span>↗</span></button><a href="./aircraft.html?aircraft=${aircraft.id}"><small>02</small><strong>进入机库</strong><span>→</span></a><button id="intro-help"><small>03</small><strong>飞行指南</strong><span>＋</span></button><a href="./?view=harbor"><small>04</small><strong>群岛图鉴</strong><span>→</span></a></nav><div class="home-edition"><span>海风、群岛与自由。</span><small>THE SEA IS YOUR RUNWAY.</small></div></section>
+  ${homeMenu(aircraft.id)}
   <aside class="home-aircraft"><div class="home-aircraft-heading"><span>READY FOR DEPARTURE</span><small>${aircraft.number}</small></div><div class="home-aircraft-body"><div><small>当前座驾</small><strong>${aircraft.name}</strong><span>${aircraft.subtitle}</span></div><div class="home-cruise"><b>${cruiseKmh(aircraft)}</b><small>KM/H · CRUISE</small></div></div><a href="./aircraft.html?aircraft=${aircraft.id}">选择飞机 <span>↗</span></a></aside>
   <div class="intro-footer"><span>ADRIATIC / FLIGHT JOURNAL</span><span>选择一双翅膀，写下自己的航线。</span></div>
   <section class="mission-panel play-ui" id="flight-journal" aria-label="航行日志"><div class="eyebrow">FLIGHT JOURNAL <span class="rule"></span></div><h2 id="mission-title">海岛之间，自由漫游</h2><p id="mission-description">从港湾起飞，游览全部主岛。</p><div class="mission-bottom"><button id="challenge">开始环岛挑战 <span>→</span></button><span id="mission-time"></span></div><div id="checkpoint-progress" class="checkpoint-progress"></div></section>
@@ -41,11 +44,11 @@ export class HUD {
 
   <aside class="mooring-hint play-ui" id="mooring-hint" hidden></aside>
   <footer class="flight-rail play-ui" aria-label="飞行仪表与操作">${instrumentMarkup(this.maxGaugeSpeed,landing)}<div class="flight-summary"><small>${aircraft.name} / ${aircraft.number}</small><strong id="flight-region">港口基地</strong><div class="flight-status"><span class="status-dot"></span><span id="state">水面待机</span><small id="heading">090° E</small></div></div><nav class="deck-shortcuts" aria-label="快捷操作"><button id="deck-tools" aria-expanded="false" aria-controls="flight-tools">工具 ＋</button><button id="deck-environment" aria-expanded="false">环境</button></nav><nav class="flight-tools" id="flight-tools" aria-label="飞行工具"><button id="deck-mission" aria-expanded="false" aria-controls="flight-journal">环岛游览</button><button class="camera-toggle" id="camera" aria-label="切换摄像机视角">追尾 <kbd>C</kbd></button><button id="map-toggle" aria-controls="chart" aria-expanded="false">航图 <kbd>M</kbd></button><button id="sound" aria-label="切换声音">声音 开</button><button class="landing-toggle" id="landing-toggle" aria-pressed="false">着水指导 <kbd>L</kbd></button><button class="guide-toggle" id="help">操作指南 <kbd>H</kbd></button></nav></footer>
-  <aside class="chart" id="chart" hidden aria-label="群岛航图"><header class="chart-heading"><div><h2>群岛航图</h2><span>ADRIATIC FLIGHT ATLAS</span></div><button id="chart-close" aria-label="关闭航图" title="关闭航图（M）">×</button></header><canvas id="chart-canvas" width="480" height="480" aria-label="群岛航图、观光航线与飞机位置"></canvas><footer><div class="chart-legend"><span><i class="chart-player"></i>本机</span><span><i class="chart-traffic"></i>观光航线</span></div><span id="chart-caption">港口基地</span><kbd>M</kbd></footer></aside>
+  <aside class="chart" id="chart" hidden aria-label="群岛航图"><header class="chart-heading"><div><h2>群岛航图</h2><span>ADRIATIC FLIGHT ATLAS</span></div><button id="chart-close" aria-label="关闭航图" title="关闭航图（M）">×</button></header><canvas id="chart-canvas" width="480" height="480" aria-label="群岛航图、观光航线与飞机位置"></canvas><div class="course-controls"><span id="course-status">点击航图添加航点</span><button id="course-undo">撤销</button><button id="course-clear">清空</button></div><footer><div class="chart-legend"><span><i class="chart-player"></i>本机</span><span><i class="chart-traffic"></i>观光航线</span></div><span id="chart-caption">港口基地</span><kbd>M</kbd></footer></aside>
   <div class="bottom-hint play-ui" id="hint">按住 <kbd>Shift</kbd> 加油门，达到 90 km/h 后按 <kbd>W</kbd> 抬头起飞</div>
 
   ${guideMarkup(aircraft,takeoff)}
-  <div class="pause-layer" id="pause-layer" hidden><div class="pause-card"><div class="eyebrow">TAKE YOUR TIME</div><h2 id="pause-title">风景会等你。</h2><p id="pause-description">飞行与挑战计时已暂停。</p><button class="primary" id="resume">继续飞行 <span>→</span></button><button class="primary" id="recover" hidden>重飞 · 保持原航向 ↗</button><button class="text-button" id="reset">返回港口 <kbd>R</kbd></button><a class="text-button pause-hangar" href="./aircraft.html?aircraft=${aircraft.id}">返回机库换机 ↗</a></div></div>
+  <div class="pause-layer" id="pause-layer" hidden><div class="pause-card"><div class="eyebrow">TAKE YOUR TIME</div><h2 id="pause-title">风景会等你。</h2><p id="pause-description">飞行与挑战计时已暂停。</p><button class="primary" id="resume">继续飞行 <span>→</span></button><button class="primary" id="recover" hidden>重飞 · 保持原航向 ↗</button><button class="text-button" id="reset">返回港口 <kbd>R</kbd></button><button class="text-button" id="pause-flights">空中画报 ↗</button><a class="text-button pause-hangar" href="./aircraft.html?aircraft=${aircraft.id}">返回机库换机 ↗</a></div></div>
   <div class="toast" id="toast" role="status"></div>`;
   const commandbar=document.createElement('nav');commandbar.className='cockpit-commandbar';commandbar.setAttribute('aria-label','飞行操作与环境');
   commandbar.append(app.querySelector('.deck-shortcuts')!,app.querySelector('.top-actions')!);app.append(commandbar);
@@ -53,6 +56,13 @@ export class HUD {
   const walker=document.createTreeWalker(this.get('guide'),NodeFilter.SHOW_TEXT);let textNode:Node|null;while((textNode=walker.nextNode()))if(textNode.parentElement?.closest('p,.key-grid kbd')&&/\b[WS]\b/.test(textNode.textContent??''))this.controlTexts.push({node:textNode as Text,original:textNode.textContent!});
   this.get('pitch-invert').addEventListener('change',()=>{actions.invertPitch((this.get('pitch-invert') as HTMLInputElement).checked);this.get('pitch-invert').blur();});
   this.canvas=this.get('chart-canvas') as HTMLCanvasElement;this.context=this.canvas.getContext('2d')!;
+  this.canvas.onclick=event=>{
+   const rect=this.canvas.getBoundingClientRect();
+   const message=this.course.add((event.clientX-rect.left)/rect.width,(event.clientY-rect.top)/rect.height);
+   if(message)this.toast(message);
+  };
+  this.get('course-undo').onclick=()=>this.course.undo();
+  this.get('course-clear').onclick=()=>{if(!this.course.locked)this.course.clear();};
   const bind=(id:string,fn:()=>void)=>this.get(id).addEventListener('click',()=>{fn();(document.activeElement as HTMLElement)?.blur();});
   const disclosure=(id:string,cls:string)=>bind(id,()=>{const open=!document.body.classList.contains(cls);document.body.classList.remove('deck-tools-open','deck-environment-open','deck-mission-open');if(open)document.body.classList.add(cls);for(const [button,flag] of [['deck-tools','deck-tools-open'],['deck-environment','deck-environment-open'],['deck-mission','deck-mission-open']])this.get(button).setAttribute('aria-expanded',String(document.body.classList.contains(flag)));});
   disclosure('deck-tools','deck-tools-open');disclosure('deck-environment','deck-environment-open');disclosure('deck-mission','deck-mission-open');
@@ -113,7 +123,7 @@ export class HUD {
   const aim=targetBearing(heading,x,z,target,width/2);
   marker.style.left=`calc(50% + ${aim.offset}px)`;marker.dataset.edge=aim.edge;
   this.get('compass-target-symbol').textContent=aim.edge==='left'?'‹':aim.edge==='right'?'›':'◆';
-  this.get('objective-kind').textContent={mission:'航点',race:'竞赛',commission:'委托'}[target.kind];
+  this.get('objective-kind').textContent={mission:'航点',race:'竞赛',commission:'委托',photo:'画报',custom:'自定'}[target.kind];
   this.get('objective-name').textContent=target.name;
   this.get('objective-distance').textContent=navigationDistance(Math.hypot(target.position.x-x,target.position.z-z,target.position.y-altitude));
   this.get('objective-bearing').textContent=`${Math.round(aim.bearing)%360}° ${headingDirection(aim.bearing)}`;
@@ -134,10 +144,18 @@ export class HUD {
   toast.textContent=message;toast.classList.add('visible');
   this.toastTimer=window.setTimeout(()=>toast.classList.remove('visible'),duration);
  }
- rpm(value:number){this.get('rpm').textContent=String(Math.round(value));this.get('rpm-needle').style.setProperty('--angle',instrumentAngle(value,0,2500)+'deg');}
+ rpm(value:number,heat=0){
+  const arc=this.get('engine-heat');
+  arc.setAttribute('stroke-dasharray',Math.min(90,heat*72)+' 360');
+  arc.setAttribute('stroke',heat>=1?'#ff6542':heat>=.78?'#ffc054':'#99d9c4');
+  this.get('rpm-caption').textContent=heat>=1?'限功率':heat>=.78?'偏热':'桨轴转速';
+  this.get('rpm').textContent=String(Math.round(value));this.get('rpm-needle').style.setProperty('--angle',instrumentAngle(value,0,2500)+'deg');}
  update(f:FlightController,m:MissionManager,paused:boolean,started:boolean,taskInProgress=false){
-  this.get('speed').textContent=String(Math.round(f.airspeed*3.6));this.get('altitude').textContent=String(Math.round(f.altitude));this.get('throttle').innerHTML=`${Math.round(f.throttle*100)}<span>%</span>`;this.get('throttle-bar').style.width=`${f.throttle*100}%`;
-  this.get('speed-needle').style.setProperty('--angle',instrumentAngle(f.airspeed*3.6,0,this.maxGaugeSpeed)+'deg');this.get('altitude-needle').style.setProperty('--angle',instrumentAngle(f.altitude,0,2000)+'deg');this.get('climb').textContent=(f.velocity.y>=0?'+':'')+f.velocity.y.toFixed(1);this.get('climb-needle').style.setProperty('--angle',instrumentAngle(f.velocity.y,-20,20)+'deg');
+  const taxi=f.state==='ON_WATER'||f.state==='LANDING'||f.state==='CRASHED';
+  const speed=(taxi?f.groundSpeed:f.airspeed)*3.6;
+  this.get('speed-caption').textContent=taxi?'地速':'空速';
+  this.get('speed').textContent=String(Math.round(speed));this.get('altitude').textContent=String(Math.round(f.altitude));this.get('throttle').innerHTML=`${Math.round(f.throttle*100)}<span>%</span>`;this.get('throttle-bar').style.width=`${f.throttle*100}%`;
+  this.get('speed-needle').style.setProperty('--angle',instrumentAngle(speed,0,this.maxGaugeSpeed)+'deg');this.get('altitude-needle').style.setProperty('--angle',instrumentAngle(f.altitude,0,2000)+'deg');this.get('climb').textContent=(f.velocity.y>=0?'+':'')+f.velocity.y.toFixed(1);this.get('climb-needle').style.setProperty('--angle',instrumentAngle(f.velocity.y,-20,20)+'deg');
   this.get('state').textContent=f.maneuver?`${f.maneuverName} ${Math.round(f.maneuverProgress*100)}%`:f.rolling?'机动翻滚':names[f.state];const heading=((-f.heading*180/Math.PI)%360+360)%360;this.get('heading').textContent=`${Math.round(heading).toString().padStart(3,'0')}°`;
   let nearest=islands[0],distance=Infinity;for(const d of islands){const n=Math.hypot(f.position.x-d.x,f.position.z-d.z);if(n<distance){distance=n;nearest=d;}}
   this.get('location').textContent=distance<1200?nearest.name:'群岛外海';this.get('flight-region').textContent=distance<1200?nearest.name:'群岛外海';this.get('flight-journal').dataset.mode=m.state.toLowerCase();this.get('chart-caption').textContent=nearest.name;
@@ -155,6 +173,12 @@ export class HUD {
   this.get('resume').hidden=f.state==='CRASHED';this.get('recover').hidden=f.state!=='CRASHED';this.get('recover').textContent=taskInProgress?'重飞 · 继续任务 ↗':'重飞 · 保持原航向 ↗';this.get('pause-title').textContent=f.state==='CRASHED'?'重新出发，也很好。':'风景会等你。';this.get('pause-description').textContent=f.state==='CRASHED'?f.crashReason+(taskInProgress?' · 重飞后继续当前阶段':''):'飞行与挑战计时已暂停。';
   this.get('hint').innerHTML=f.state==='ON_WATER'||f.state==='TAKEOFF_RUN'?`按住 <kbd>Shift</kbd> 加油门，达到 ${Math.round(f.tuning.takeoffSpeed*3.6)} km/h 后按 <kbd>${this.pitchUp}</kbd> 抬头起飞`:Math.max(Math.abs(f.position.x),Math.abs(f.position.z))>WorldBounds.maxX?'你正在离开主要海域，沿航图返回群岛。':f.maneuver?`${f.maneuverName}进行中 · 可用 Shift / Ctrl 调节油门 · 完成后恢复手动操纵`:f.rolling?'松开 <kbd>空格</kbd> 与方向键，机翼自动回正':'<kbd>W</kbd> <kbd>S</kbd> 俯仰　<kbd>A</kbd> <kbd>D</kbd> 转弯'+(f.tuning.aerobatics?'　<kbd>空格</kbd>＋<kbd>A</kbd>/<kbd>D</kbd> 翻滚'+(f.tuning.id==='mc72'?'　<kbd>X</kbd> 筋斗 / <kbd>Z</kbd> 殷麦曼':''):'　慢速巡航 · 平缓观光');
   const boundary=Math.max(Math.abs(f.position.x),Math.abs(f.position.z))>WorldBounds.maxX;this.get('hint').hidden=!boundary&&!f.maneuver&&!f.rolling&&(f.state==='AIRBORNE'||performance.now()-this.flightStartedAt>14000);
+  if(f.state==='AIRBORNE'&&(f.buffet>.35||f.engineHeat>.85)){
+   const hint=this.get('hint');
+   hint.hidden=false;
+   hint.textContent=f.buffet>.35?'接近失速 · 放平机翼，减小抬头角，增加油门':
+    f.engineHeat>=1?'发动机过热 · 功率受限，请减至 85% 油门':'发动机偏热 · 减至 85% 油门冷却';
+  }
   if(this.mapOpen())this.drawMap(f,m);
  }
  private drawMap(f:FlightController,m:MissionManager){
@@ -229,6 +253,13 @@ export class HUD {
    c.lineWidth=1;
    c.stroke();
    c.restore();
+  }
+  this.course.draw(c,f.position,convert);
+  this.get('course-status').textContent=this.course.status(f.position,f.groundSpeed);
+  this.canvas.style.cursor=this.course.locked?'default':'crosshair';
+  for(const id of ['course-undo','course-clear']){
+   const button=this.get(id) as HTMLButtonElement;
+   button.disabled=!this.course.pins.length;button.hidden=this.course.locked;
   }
   const [x,y]=convert(f.position.x,f.position.z);c.save();c.translate(Math.max(6,Math.min(w-6,x)),Math.max(6,Math.min(w-6,y)));c.rotate(-f.heading);c.fillStyle='#b43725';c.beginPath();c.moveTo(0,-11);c.lineTo(7,8);c.lineTo(0,4);c.lineTo(-7,8);c.closePath();c.fill();c.restore();
   for(const site of mooringSites){const [mx,my]=convert(site.berth.x,site.berth.z);drawChartAnchor(c,mx,my);}
