@@ -4,6 +4,8 @@
 
 ![Wings of the Adriatic](public/images/adriatic-launcher-poster.jpg)
 
+[Download for Intel Mac · 0.45.3](https://github.com/itsleon21/Wings-of-the-Adriatic-Sea/releases/download/v0.45.3/Surf-Preview-0.45.3-macOS-x86_64.dmg) · [Download trailer · 1080p / 1:44](https://github.com/itsleon21/Wings-of-the-Adriatic-Sea/releases/download/v0.45.3/Adriatic-On-Golden-Wings-1080p.mp4) · [Release notes and checksums](https://github.com/itsleon21/Wings-of-the-Adriatic-Sea/releases/tag/v0.45.3)
+
 A single-player seaplane adventure across sunlit, Adriatic-inspired islands.
 
 [Play online](https://eagle-of-the-adriatic-playtest.zola.chatgpt.site) · [Introduction](https://eagle-of-the-adriatic-playtest.zola.chatgpt.site/about.html?lang=en)

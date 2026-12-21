@@ -4,6 +4,8 @@
 
 ![アドリア海の翼](public/images/adriatic-launcher-poster.jpg)
 
+[Intel Mac 版をダウンロード · 0.45.3](https://github.com/itsleon21/Wings-of-the-Adriatic-Sea/releases/download/v0.45.3/Surf-Preview-0.45.3-macOS-x86_64.dmg) · [映像をダウンロード · 1080p / 1:44](https://github.com/itsleon21/Wings-of-the-Adriatic-Sea/releases/download/v0.45.3/Adriatic-On-Golden-Wings-1080p.mp4) · [更新内容とチェックサム](https://github.com/itsleon21/Wings-of-the-Adriatic-Sea/releases/tag/v0.45.3)
+
 水上機で、陽光あふれるアドリア海風の島々を巡るシングルプレイヤーゲーム。
 
 [オンライン体験](https://eagle-of-the-adriatic-playtest.zola.chatgpt.site) · [紹介ページ](https://eagle-of-the-adriatic-playtest.zola.chatgpt.site/about.html?lang=ja)

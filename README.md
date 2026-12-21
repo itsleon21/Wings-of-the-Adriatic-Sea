@@ -4,6 +4,8 @@
 
 ![亚德里亚海之翼 · 飞越群岛](public/images/adriatic-launcher-poster.jpg)
 
+[下载 Intel Mac 安装包 · 0.45.3](https://github.com/itsleon21/Wings-of-the-Adriatic-Sea/releases/download/v0.45.3/Surf-Preview-0.45.3-macOS-x86_64.dmg) · [下载演示视频 · 1080p / 1:44](https://github.com/itsleon21/Wings-of-the-Adriatic-Sea/releases/download/v0.45.3/Adriatic-On-Golden-Wings-1080p.mp4) · [版本说明与校验值](https://github.com/itsleon21/Wings-of-the-Adriatic-Sea/releases/tag/v0.45.3)
+
 驾驶水上飞机，漫游阳光下的亚德里亚风格群岛。
 
 [在线体验](https://eagle-of-the-adriatic-playtest.zola.chatgpt.site) · [三语介绍](https://eagle-of-the-adriatic-playtest.zola.chatgpt.site/about.html?lang=zh)
