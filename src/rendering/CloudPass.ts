@@ -1,3 +1,4 @@
+import {screenLightGLSL} from './ScreenLight.ts';
 import {cloudAttenuationGLSL} from './MarineLight.ts';
 import {coastLightGLSL} from './CoastLight.ts';
 import * as T from 'three';
@@ -60,7 +61,10 @@ export class CloudPass extends Pass{
       litPath+=beams*opening*(1.5+2.3*mu);
      }
      hazeDepth+=mass;
-     scatter+=transmission*lightColor*mass*forward*(.15+litPath+1.24*gap);
+     float bounce=smoothstep(.09,.54,shade)*cover*(1.-.64*shade);
+     vec3 indirect=vec3(.59,.76,1.)*.086*bounce;
+     vec3 rim=vec3(1.08,1.,.89)*gap*(1.14+.27*mu);
+     scatter+=transmission*lightColor*mass*(forward*(.15+litPath+rim)+indirect);
      transmission*=exp(-mass*.49);
      if(marineDensity>.001&&p.y<89.){
       vec4 field=coastAirAt(p.xz);
@@ -105,38 +109,76 @@ export class CloudPass extends Pass{
   this.shafts.uniforms.lightColor.value.g*=1-.12*opening;
   this.shafts.uniforms.lightColor.value.b*=1-.34*opening;
  }
- private composite=new T.ShaderMaterial({depthTest:false,depthWrite:false,uniforms:{tDiffuse:{value:null},clouds:{value:this.target.texture},sceneDepth:{value:null},texel:{value:new T.Vector2(1,1)},logFar:{value:1}},vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:`uniform sampler2D tDiffuse;uniform sampler2D clouds;uniform sampler2D sceneDepth;uniform vec2 texel;uniform float logFar;varying vec2 vUv;
+ private prior=this.target.clone();
+ private hasHistory=false;
+ private lastEye=new T.Vector3();
+ readonly focus={value:0};
+ readonly screenQuality={value:0};
+ private composite=new T.ShaderMaterial({depthTest:false,depthWrite:false,uniforms:{lensFocus:this.focus,pixel:{value:new T.Vector2()},priorCloud:{value:this.prior.texture},cloudRotation:{value:new T.Matrix4()},historyWeight:{value:0},screenQuality:this.screenQuality,screenInv:{value:new T.Matrix4()},screenProj:{value:new T.Matrix4()},screenView:{value:new T.Matrix4()},tDiffuse:{value:null},clouds:{value:this.target.texture},sceneDepth:{value:null},texel:{value:new T.Vector2(1,1)},logFar:{value:1}},vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:`uniform sampler2D tDiffuse;uniform sampler2D clouds;uniform sampler2D sceneDepth;uniform vec2 texel;uniform float logFar;varying vec2 vUv;
 float viewDepth(vec2 uv){return exp2(texture2D(sceneDepth,uv).r*logFar)-1.;}
+uniform sampler2D priorCloud;
+uniform mat4 cloudRotation;
+uniform float historyWeight,lensFocus;
+uniform vec2 pixel;
+${screenLightGLSL}
 void main(){
  vec4 base=texture2D(tDiffuse,vUv);float center=viewDepth(vUv);vec2 grid=vUv/texel-.5,pivot=floor(grid+.5),origin=(pivot+.5)*texel,f=grid-pivot;vec4 cloud=vec4(0.);float weightSum=0.;
  float nearestDepth=1.e8,depthWidth=max(4.,center*.02);
  // A depth-aware nine-tap reconstruction has a nonzero weight floor; no empty rows at sharp depth edges.
+ // For f in [-.5,.5], only the centre uses the inner quadratic.
+ // Evaluate each separable basis once, keeping all nine depth samples.
+ vec2 left=.5*(.5-f)*(.5-f),right=.5*(.5+f)*(.5+f),middle=.75-f*f;
+ vec3 wx=vec3(left.x,middle.x,right.x),wy=vec3(left.y,middle.y,right.y);
+ vec2 lo=texel*.5,hi=vec2(1.)-lo;
  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
-  vec2 offset=vec2(float(x),float(y)),uv=clamp(origin+offset*texel,texel*.5,vec2(1.)-texel*.5);
-  // Center the stencil on the nearest texel. A quadratic spline goes
-  // smoothly to zero as the last row leaves the stencil during camera motion.
-  vec2 delta=abs(offset-f);
-  vec2 w=mix(.75-delta*delta,.5*(1.5-delta)*(1.5-delta),step(vec2(.5),delta));
-  float weight=w.x*w.y;
+  vec2 uv=clamp(origin+vec2(float(x),float(y))*texel,lo,hi);
+  float weight=wx[x+1]*wy[y+1];
   float sampleDepth=viewDepth(uv);
   nearestDepth=min(nearestDepth,sampleDepth);
   weight*=max(.00001,exp(-abs(sampleDepth-center)/depthWidth));
   cloud+=texture2D(clouds,uv)*weight;weightSum+=weight;
  }
  cloud/=max(weightSum,1.e-9);
+ // Only distant cloud radiance is reprojected. The current depth mask
+ // remains authoritative when a wing, terrain or a nearby bank enters.
+ if(historyWeight>0.&&center>480.&&cloud.a>.012){
+  vec4 old=cloudRotation*vec4(vUv*2.-1.,1.,1.);
+  vec2 uv=old.xy/max(.001,old.w)*.5+.5;
+  if(old.w>0.&&all(greaterThan(uv,texel))&&all(lessThan(uv,1.-texel))){
+   vec4 prior=texture2D(priorCloud,uv);
+   float similar=1.-smoothstep(.018,.145,abs(prior.a-cloud.a));
+   cloud=mix(cloud,clamp(prior,cloud-.047,cloud+.047),historyWeight*similar*smoothstep(480.,900.,center));
+  }
+ }
  // A thin strut or wingtip can fall between all low-resolution rays. Their
  // integrals then describe the distant clouds behind the nearby aircraft.
  float shortRay=1.-smoothstep(45.,125.,center);
  float behind=smoothstep(2.*depthWidth,6.*depthWidth,nearestDepth-center);
  cloud*=1.-shortRay*behind;
- gl_FragColor=vec4(base.rgb*(1.-cloud.a)+cloud.rgb,base.a);
+ vec3 lit=coastalLight(base,center);
+ if(lensFocus>0.){
+  float blur=clamp(abs(1.-lensFocus/max(.02,center))-.12,0.,1.);
+  if(blur>.035){
+   vec2 dir=vec2(.83,.56);vec3 sum=lit;float samples=1.;
+   for(int i=0;i<12;i++){
+    vec2 pt=vUv+pixel*dir*blur*(1.1+.26*float(i));
+    float other=viewDepth(pt);
+    // Preserve crisp foreground silhouettes against distant sky.
+    float w=smoothstep(.1,.4,abs(1.-lensFocus/max(.01,other)))*step(0.,(other-lensFocus)*(center-lensFocus));
+    sum+=texture2D(tDiffuse,pt).rgb*w;samples+=w;
+    dir=mat2(-.7374,.6755,-.6755,-.7374)*dir;
+   }
+   lit=sum/samples;
+  }
+ }
+ gl_FragColor=vec4(lit*(1.-cloud.a)+cloud.rgb,base.a>3.99?4.:min(1.,base.a));
 }`});
  private scale=.35;private width=1;private height=1;
  private quad=new FullScreenQuad(this.composite);private camera:T.PerspectiveCamera;private scene:T.Scene;private volumes:CloudVolumes;
  get sceneDepth(){return this.composite.uniforms.sceneDepth.value as T.DepthTexture|null;}
  constructor(scene:T.Scene,camera:T.PerspectiveCamera,volumes:CloudVolumes){super();this.scene=scene;this.camera=camera;this.volumes=volumes;}
- setResolution(scale:number){this.scale=T.MathUtils.clamp(scale,.15,.5);this.volumes.setDetail(this.scale);this.setSize(this.width,this.height);}
- setSize(width:number,height:number){this.width=width;this.height=height;this.target.setSize(Math.max(1,Math.round(width*this.scale)),Math.max(1,Math.round(height*this.scale)));}
+ setResolution(scale:number){this.scale=T.MathUtils.clamp(scale,.15,.56);this.volumes.setDetail(this.scale);this.setSize(this.width,this.height);}
+ setSize(width:number,height:number){this.width=width;this.height=height;this.hasHistory=false;this.target.setSize(Math.max(1,Math.round(width*this.scale)),Math.max(1,Math.round(height*this.scale)));this.prior.setSize(this.target.width,this.target.height);}
  render(renderer:T.WebGLRenderer,write:T.WebGLRenderTarget,read:T.WebGLRenderTarget,dt:number){
   this.volumes.setView(this.camera);
   this.volumes.setSceneDepth(read.depthTexture,this.target.width,this.target.height,this.camera.far);
@@ -150,7 +192,21 @@ void main(){
     this.shaftQuad.render(renderer);
    }
    renderer.render(this.scene,this.camera);}finally{renderer.setClearColor(clear,alpha);renderer.autoClear=auto;}
+  const screen=this.composite.uniforms;
+  screen.pixel.value.set(1/read.width,1/read.height);
+  screen.clouds.value=this.target.texture;screen.priorCloud.value=this.prior.texture;
+  screen.historyWeight.value=this.hasHistory&&this.screenQuality.value>0?.24*(1.-T.MathUtils.smoothstep(this.lastEye.distanceTo(this.camera.position),2,14)):0;
+  screen.cloudRotation.value.multiply(this.camera.matrixWorld);
+  screen.cloudRotation.value.setPosition(0,0,0);
+  screen.cloudRotation.value.elements[15]=0;
+  screen.cloudRotation.value.multiply(this.camera.projectionMatrixInverse);
+  screen.screenInv.value.copy(this.camera.projectionMatrixInverse);
+  screen.screenProj.value.copy(this.camera.projectionMatrix);
+  screen.screenView.value.copy(this.camera.matrixWorldInverse);
   this.composite.uniforms.tDiffuse.value=read.texture;this.composite.uniforms.sceneDepth.value=read.depthTexture;this.composite.uniforms.texel.value.set(1/this.target.width,1/this.target.height);this.composite.uniforms.logFar.value=Math.log2(this.camera.far+1);renderer.setRenderTarget(this.renderToScreen?null:write);this.quad.render(renderer);
+  screen.cloudRotation.value.multiplyMatrices(this.camera.projectionMatrix,this.camera.matrixWorldInverse);
+  this.lastEye.copy(this.camera.position);this.hasHistory=true;
+  const tmp=this.prior;this.prior=this.target;this.target=tmp;
  }
- dispose(){this.target.dispose();this.composite.dispose();this.quad.dispose();this.shafts.dispose();this.shaftQuad.dispose();}
+ dispose(){this.prior.dispose();this.target.dispose();this.composite.dispose();this.quad.dispose();this.shafts.dispose();this.shaftQuad.dispose();}
 }

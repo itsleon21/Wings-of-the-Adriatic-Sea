@@ -10,7 +10,7 @@ export function readGraphics() {
   aa: ['fxaa','taa','taau','msaa'].includes(saved?.aa) ? saved.aa as string : 'fxaa',
   clouds: ['low','high'].includes(saved?.clouds) ? saved.clouds as string : 'preset',
   reflection: ['on','off'].includes(saved?.reflection) ? saved.reflection as string : 'preset',
-  quality: ['ultra','high','balanced','performance','auto'].includes(saved?.quality) ? saved.quality as string : 'high',
+  quality: ['cinema','ultra','high','balanced','performance','auto'].includes(saved?.quality) ? saved.quality as string : 'high',
  };
 }
 export function saveGraphics(options: GraphicsOptions) {

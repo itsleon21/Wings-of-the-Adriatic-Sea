@@ -2,12 +2,23 @@
 
 [中文](README.md) · [English](README.en.md) · [日本語](README.ja.md)
 
+![Wings of the Adriatic](public/images/adriatic-launcher-poster.jpg)
+
 A single-player seaplane adventure across sunlit, Adriatic-inspired islands.
 
 [Play online](https://eagle-of-the-adriatic-playtest.zola.chatgpt.site) · [Introduction](https://eagle-of-the-adriatic-playtest.zola.chatgpt.site/about.html?lang=en)
 
 Public demo — no registration or sign-in required.
 
+
+## Flight gallery
+
+![Red Wing at dawn](docs/screenshots/v0453/dawn.jpg) | ![Coral Islands](docs/screenshots/v0453/coral.jpg)
+:---: | :---:
+![Windmill Town](docs/screenshots/v0453/windmills.jpg) | ![A roll by the Garden Hotel](docs/screenshots/v0453/hotel.jpg)
+![M.5 over the shallows](docs/screenshots/v0453/m5.jpg) | ![MC.72 at Lighthouse Island](docs/screenshots/v0453/lighthouse.jpg)
+
+![Into the sunset](docs/screenshots/v0453/sunset.jpg)
 
 ## Experience
 

@@ -101,7 +101,10 @@ export const wakeFieldGLSL=`
     (.17*wave+.075*curl*channel)*exp(-.24*age);
   float shoulder=exp(-edge*edge/(.23+.83*age));
   float froth=smoothstep(.28,.76,.47*pathNoise+.53*fringe+.12*curl);
-  float breakers=shoulder*(.58+.29*roll)+.16*channel;
+  // A broken secondary crest trails the leading wave as the channel closes.
+  float returnEdge=edge+1.1+.83*age+.66*curl;
+  float secondary=exp(-returnEdge*returnEdge/(.4+.47*age))*smoothstep(.14,.52,age);
+  float breakers=shoulder*(.61+.32*roll)+.25*secondary+.16*channel;
   return vec2(calm,fade*exp(-age*.43)*breakers*froth);
  }
 `;

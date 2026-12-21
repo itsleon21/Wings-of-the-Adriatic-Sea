@@ -30,12 +30,32 @@ export function roomGlass(material:T.MeshStandardMaterial,guestRoom=false){
    shader.vertexShader='attribute vec3 roomPane;varying vec3 vRoomPane;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvRoomPane=roomPane;');
    shader.fragmentShader='varying vec3 vRoomPane;\n'+shader.fragmentShader.replace('totalEmissiveRadiance*=vRoomTint;',`
     vec2 pane=vRoomPane.xy;float phase=vRoomPane.z;
-    vec2 lamp=(pane-vec2(.25+.48*phase,.33))*vec2(1.75,1.12);
+    // Recover the pane basis from the merged facade, including side windows.
+    vec2 dx=dFdx(pane),dy=dFdy(pane);
+    vec3 vx=-dFdx(vViewPosition),vy=-dFdy(vViewPosition);
+    float hand=sign(dx.x*dy.y-dx.y*dy.x);
+    vec3 axisU=(vx*dy.y-vy*dx.y)*hand,axisV=(vy*dx.x-vx*dy.x)*hand;
+    vec3 eye=normalize(vViewPosition);
+    vec2 slope=vec2(dot(eye,axisU),dot(eye,axisV))/max(vec2(.0000001),vec2(length(axisU),length(axisV)));
+    vec2 offset=clamp(slope/max(.35,abs(dot(eye,normal))),vec2(-1.5),vec2(1.5))*vec2(.21,.12);
+    vec2 back=pane-offset;
+    float inside=smoothstep(-.04,.09,min(min(back.x,1.-back.x),min(back.y,1.-back.y)));
+    vec2 lamp=(back-vec2(.25+.48*phase,.33))*vec2(1.75,1.12);
     float curtain=.24+.50*exp(-dot(lamp,lamp)*3.7);
-    float pleats=pane.x*5.4+phase;
+    float pleats=(pane.x-offset.x*.28)*5.4+phase;
     curtain+=.048*cos(6.283*pleats)*(1.-smoothstep(.16,.52,fwidth(pleats)));
     float rebate=smoothstep(.015,.095,min(pane.x,1.-pane.x));
-    totalEmissiveRadiance*=vRoomTint*curtain*mix(.52,1.,rebate);`);
+    // Recessed glazing, divided lights and a darker lintel. Keep the sky
+    // reflection in the standard PBR specular lobe as the camera moves.
+    float jamb=min(min(pane.x,1.-pane.x),min(pane.y,1.-pane.y));
+    float recess=smoothstep(.0,.14,jamb)*(1.-.42*smoothstep(.64,.96,pane.y));
+    vec2 sash=vec2(pane.x*3.,pane.y*4.);
+    vec2 coverage=1.-smoothstep(vec2(.02),vec2(.06)+fwidth(sash),abs(fract(sash+.5)-.5));
+    float bar=max(coverage.x,coverage.y)*(1.-smoothstep(.25,.77,max(fwidth(sash.x),fwidth(sash.y))));
+    diffuseColor.rgb*=mix(.47,1.26,recess*(.42+.58*inside))*(.72+.46*phase);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.067,.054,.038),bar*.84);
+    totalEmissiveRadiance*=1.-.81*bar;
+    totalEmissiveRadiance*=vRoomTint*mix(.12,curtain,inside)*mix(.52,1.,rebate);`);
   }
  };
  material.customProgramCacheKey=()=>guestRoom?'hotel-curtain-glass':'church-room-glass';

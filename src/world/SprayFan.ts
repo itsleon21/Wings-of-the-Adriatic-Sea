@@ -4,7 +4,7 @@ import * as T from 'three';
  * velocities when the hull turns, so the fan separates naturally on liftoff. */
 export class SprayFan {
  readonly mesh:T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>;
- private sections:{x:number;portY:number;starboardY:number;z:number;vx:number;vz:number;sideX:number;sideZ:number;lift:number;age:number;phase:number;left:number;right:number}[]=[];
+ private sections:{x:number;portY:number;starboardY:number;z:number;vx:number;vz:number;sideX:number;sideZ:number;portLift:number;starLift:number;age:number;phase:number;left:number;right:number}[]=[];
  private elapsed=0;
  private phase=0;
  private active=false;
@@ -21,8 +21,8 @@ export class SprayFan {
   geometry.setIndex(indices);
   // Keep the vertex layout identical for warmup and the first wet run.
   geometry.setAttribute('normal',new T.BufferAttribute(new Float32Array(this.positions.length),3).setUsage(T.DynamicDrawUsage));
-  this.mesh=new T.Mesh(geometry,new T.MeshStandardMaterial({color:0xadd0ce,roughness:.86,metalness:0,
-   transparent:true,opacity:.32,side:T.DoubleSide,depthWrite:false}));
+  this.mesh=new T.Mesh(geometry,new T.MeshStandardMaterial({color:0xadd0ce,roughness:.43,metalness:0,
+   transparent:true,opacity:.43,side:T.DoubleSide,depthWrite:false}));
   this.mesh.material.onBeforeCompile=shader=>{
    shader.vertexShader='attribute vec3 sprayCoord;varying vec3 sprayUV;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n sprayUV=sprayCoord;');
    shader.fragmentShader=`varying vec3 sprayUV;
@@ -52,7 +52,7 @@ export class SprayFan {
  }
  reset(){this.sections.length=0;this.active=false;this.elapsed=0;this.phase=0;this.mesh.visible=false;}
  update(dt:number,x:number,z:number,heading:number,speed:number,onWater:boolean,span:number,fore:number,
-  impact:number,left:number,right:number,heightAt:(x:number,z:number)=>number){
+  impact:number,left:number,right:number,heightAt:(x:number,z:number)=>number,portStrike=0,starStrike=0){
   const flowing=onWater&&speed>5;
   if(flowing&&!this.active)this.sections.length=0;
   this.active=flowing;
@@ -64,9 +64,10 @@ export class SprayFan {
    this.elapsed%=.027;
    const sx=Math.cos(heading),sz=-Math.sin(heading),fx=sz,fz=-sx;
    const px=x+fx*fore,pz=z+fz*fore;
+   const launch=(strike:number)=>Math.min(5.25,.063*speed+impact*2.65+1.28*strike);
    this.sections.unshift({x:px,z:pz,
     portY:heightAt(px-sx*span,pz-sz*span),starboardY:heightAt(px+sx*span,pz+sz*span),vx:fx*speed*.51,vz:fz*speed*.51,sideX:sx,sideZ:sz,
-    lift:Math.min(4.8,.055*speed+impact*2.7),age:0,phase:this.phase,left,right});
+    portLift:launch(portStrike),starLift:launch(starStrike),age:0,phase:this.phase,left,right});
   }
   const g=this.mesh.geometry;
   this.mesh.visible=this.sections.length>1;
@@ -76,14 +77,16 @@ export class SprayFan {
    for(let side=0;side<2;side++)for(let j=0;j<3;j++){
     const u=j*.5,sign=side?1:-1;
     const wet=side?s.right:s.left;
-    const spread=wet*s.lift*(1+.13*Math.sin(s.phase*.51+side))*age;
+    const lift=side?s.starLift:s.portLift;
+    const ragged=.15*Math.sin(s.phase*.83+sign)+.11*Math.sin(s.phase*2.33+side);
+    const spread=wet*lift*(1+ragged)*age;
     const offset=sign*(span+spread*(.73+2.22*u));
     const k=(i*6+side*3+j)*3;
     this.coords[k]=u;this.coords[k+1]=age;this.coords[k+2]=s.phase+sign*1.37;
     this.positions[k]=s.x+s.vx*age+s.sideX*offset;
     this.positions[k+2]=s.z+s.vz*age+s.sideZ*offset;
     const load=wet;
-    this.positions[k+1]=(side?s.starboardY:s.portY)+.04+(s.lift*(.30+u*1.08)*load-4.905*age)*age;
+    this.positions[k+1]=(side?s.starboardY:s.portY)+.04+(lift*(.34+u*(1.16+ragged))*load-4.905*age)*age;
 
    }
   }

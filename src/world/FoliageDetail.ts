@@ -48,13 +48,21 @@ export function leafClusterGeometry(){
 }
 
 /** Both LODs share instance centres and a stable distance threshold. */
+export const foliageRange={value:1},foliageTime={value:0};
 function canopyLOD(material:T.MeshStandardMaterial,near:boolean){
  material.onBeforeCompile=shader=>{
-  shader.vertexShader='varying float vCanopyRange;\n'+shader.vertexShader;
+  shader.uniforms.foliageRange=foliageRange;
+  shader.uniforms.foliageTime=foliageTime;
+  shader.vertexShader='uniform float foliageRange,foliageTime;varying float vCanopyRange;\n'+shader.vertexShader;
   shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>',`#include <project_vertex>
    vec3 canopyCenter=(modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.)).xyz;
    float canopyDistance=distance(cameraPosition,canopyCenter);
-   float canopySwitch=220.+35.*sin(dot(canopyCenter.xz,vec2(.13,.17)));
+   float canopySwitch=foliageRange*(220.+35.*sin(dot(canopyCenter.xz,vec2(.13,.17))));
+   float gust=sin(dot(canopyCenter.xz,vec2(.091,.064))-foliageTime*1.43);
+   float twig=sin(dot(position,vec3(8.,3.,2.))+foliageTime*3.9);
+   transformed.xz+=vec2(.56,.83)*smoothstep(-.46,.98,position.y)*(.038*gust+.014*twig);
+   mvPosition=modelViewMatrix*instanceMatrix*vec4(transformed,1.);
+   gl_Position=projectionMatrix*mvPosition;
    vCanopyRange=1.-smoothstep(canopySwitch-25.,canopySwitch+25.,canopyDistance);
    ${near?'if(vCanopyRange<.001)gl_Position=vec4(2.,2.,2.,1.);':`// A compact shaded interior supports the cutout twigs at close range.
     transformed*=mix(1.,.64,vCanopyRange);
@@ -83,7 +91,7 @@ export function addCanopyDetails(root:T.Group,crowns:T.InstancedMesh[]){
  const near=new T.InstancedMesh(leafClusterGeometry(),material,count);
  const profiles=new T.InstancedBufferAttribute(new Float32Array(count),1).setUsage(T.DynamicDrawUsage);
  near.geometry.setAttribute('twigProfile',profiles);
- const cellSize=96,cutoff=280,margin=24,anchor=new T.Vector3(Infinity,0,0);
+ const cellSize=96,cutoff=360,margin=24,anchor=new T.Vector3(Infinity,0,0);
  const cells=new Map<string,{matrix:T.Matrix4;color:T.Color;profile:number}[]>();
  const distancePoint=new T.Vector3();
  for(const far of crowns){
@@ -103,10 +111,12 @@ export function addCanopyDetails(root:T.Group,crowns:T.InstancedMesh[]){
  root.add(near);
  // Only neighbourhoods close enough to enter the shader's crossfade are submitted.
  // The margin lets the camera move between buffer updates without losing a crown.
+ let lastRange=0;
  return (position:T.Vector3)=>{
+  if(lastRange!==foliageRange.value){lastRange=foliageRange.value;anchor.x=Infinity;}
   if(anchor.distanceToSquared(position)<margin*margin)return;
   anchor.copy(position);
-  const radius=cutoff+margin;
+  const radius=Math.min(cutoff,255*foliageRange.value+25)+margin;
   let visible=0;
   for(let z=Math.floor((position.z-radius)/cellSize);z<=Math.floor((position.z+radius)/cellSize);z++){
    for(let x=Math.floor((position.x-radius)/cellSize);x<=Math.floor((position.x+radius)/cellSize);x++){

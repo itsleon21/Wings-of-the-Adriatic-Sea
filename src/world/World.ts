@@ -32,6 +32,7 @@ import type { IslandDefinition } from './WorldConfig.ts';
 import {buildCoveArch,insideCoveArch,addCoveLandmarks} from './CoveIsland.ts';
 import {addCoralBiome,addCoralReefLinks,addOutpostIslands} from './ArchipelagoDetails.ts';
 import {groveShade,valleyShade} from '../rendering/GroveShade.ts';
+import {foliageTime} from './FoliageDetail.ts';
 import {addMediterraneanPlants} from './MediterraneanPlants.ts';
 import {WaterInteraction} from './WaterInteraction.ts';
 import type {WaterMotion} from './WaterInteraction.ts';
@@ -85,6 +86,7 @@ export class World {
  private settlements:SettlementRenderer[]=[];private coastalDetail:CoastalDetail;private birds=new Seabirds();
  private shades=new Map(islands.map(d=>[d.id,groveShade(d)]));
  private terrainLevels:TerrainMeshLod[]=[];
+ private coralLeaves?:(eye:T.Vector3)=>void;
  private updateCanopy?:(position:T.Vector3,scale?:number)=>void;
  private layouts=new Map(islands.map(d=>[d.id,buildSettlementLayout(d)]));
  private churchSites=islands.filter(d=>d.id==='harbor'||d.id==='town').map(churchSite);
@@ -121,7 +123,7 @@ export class World {
   addPineRuins(this.root,pine,this.blockers);
   addPineCliffs(this.root,pine,this.blockers);
   this.terrain(northCoast);addNorthernHinterland(this.root);addNorthCoastDetails(this.root);
-  addOutpostIslands(this.root,this.blockers);addMediterraneanPlants(this.root,this.occupied,update=>this.updateCanopy=update,(close,far)=>this.ocean.registerGrove(close,far),(id,x,z,r,tall)=>this.shades.get(id)?.stamp(x,z,r,tall));this.arch();this.buoys();this.distantIslands();addIslandDetails(this.root,this.blockers,this.occupied);this.coastalDetail=new CoastalDetail(this.blockers,this.occupied);this.root.add(this.coastalDetail.root,this.birds.mesh);
+  addOutpostIslands(this.root,this.blockers);addMediterraneanPlants(this.root,this.occupied,update=>this.updateCanopy=update,(close,far)=>this.ocean.registerGrove(close,far),(id,x,z,r,tall)=>this.shades.get(id)?.stamp(x,z,r,tall),this.layouts);this.arch();this.buoys();this.distantIslands();addIslandDetails(this.root,this.blockers,this.occupied);this.coastalDetail=new CoastalDetail(this.blockers,this.occupied);this.root.add(this.coastalDetail.root,this.birds.mesh);
   const boat=this.traffic.buildOffshoreFishingBoat();
   boat.name='Harbor / offshore fishing boat';
   boat.userData.waterline=0;
@@ -162,7 +164,7 @@ export class World {
   this.terrainLevels.push(new TerrainMeshLod(mesh,n));
  }
  private vegetation(d:IslandDefinition){
-  if(d.id==='coral'){addCoralBiome(this.root,d);addCoralReefLinks(this.root,d,this.blockers);}
+  if(d.id==='coral'){this.coralLeaves=addCoralBiome(this.root,d);addCoralReefLinks(this.root,d,this.blockers);}
   this.coastalRocks(d);
  }
  private coastalRocks(d:IslandDefinition){
@@ -272,7 +274,7 @@ export class World {
  updateView(position:T.Vector3,fov=58,viewportHeight=720){
   this.hotel.mooredAircraft.updateDetail(position);this.touring.view(position);this.moorings.updateView(position);this.townHarborLights.updateView(position,this.moorings.waterLights);this.landmarks.updateView(position);this.coastalDetail.updateView(position);
   const halfAngle=Math.tan(Math.PI*fov/360),projectionScale=Math.tan(Math.PI*58/360)/halfAngle;
-  this.hotel.updateView(position,projectionScale);this.updateCanopy?.(position,projectionScale);
+  this.hotel.updateView(position,projectionScale);this.updateCanopy?.(position,projectionScale);this.coralLeaves?.(position);
   for(const settlement of this.settlements)settlement.updateLOD(position,projectionScale);
   const pixelSize=2*halfAngle/Math.max(1,viewportHeight);
   for(const terrain of this.terrainLevels)terrain.update(position,pixelSize);
@@ -304,7 +306,7 @@ export class World {
   const previousTime=this.time,nextTime=sceneTime??previousTime+dt;
   // Pausing clears the render interpolation accumulator and can repeat the last fixed step.
   this.time=nextTime<previousTime-1/60-1e-8?nextTime:Math.max(previousTime,nextTime);
-  this.ocean.update(this.time);
+  foliageTime.value=this.time;this.ocean.update(this.time);
   const elapsed=Math.max(0,this.time-previousTime);
   this.birds.update(elapsed,day.gulls,day.feeding);
   this.millTime+=elapsed*day.mills;

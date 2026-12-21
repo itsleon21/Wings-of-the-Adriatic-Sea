@@ -172,6 +172,10 @@ export function dressRedwing(materials:Iterable<T.Material>,film:RedwingFilm){
      float rwBlade=abs(finishPoint.x);
      float rwAa=max(fwidth(rwBlade),.001);
      float rwBrass=smoothstep(.89-rwAa,.89+rwAa,rwBlade);
+     float rwGrowth=finishPoint.y*238.+finishPoint.z*117.+sin(8.*rwBlade+finishPoint.y*31.)*1.9;
+     float rwGrain=sin(rwGrowth)*(1.-smoothstep(.48,2.7,fwidth(rwGrowth)))*(1.-rwBrass);
+     diffuseColor.rgb*=1.+.15*rwGrain;
+     roughnessFactor+=.045*rwGrain;
      float rwPaint=1.-smoothstep(.011-rwAa,.011+rwAa,abs(rwBlade-.853));
      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.71,.45,.16),rwBrass);
      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.74,.64,.43),rwPaint);
@@ -249,6 +253,11 @@ export function dressRedwing(materials:Iterable<T.Material>,film:RedwingFilm){
     float rwLoad=${body?'redwingFilm.x':'(finishPoint.x<0.?redwingFilm.y:redwingFilm.z)'};
     float rwWaterline=${body?'-.47+.028*rwZ*rwZ':'-.38+.065*pow(abs(rwZ+.71),2.)'};
     rwWaterline+=.026*sin(rwZ*13.+finishPoint.x*8.)+.013*sin(rwZ*37.);
+    float saltEdge=1.-smoothstep(.004,.033+fwidth(rwY),abs(rwY-rwWaterline));
+    float salt=saltEdge*(.57+.38*sin(rwZ*21.+7.*finishPoint.x))*(1.-max(redwingFilm.w,rwLoad));
+    salt*=1.-smoothstep(.009,.061,fwidth(rwY));
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.82,.74,.58),salt*.27);
+    roughnessFactor+=.13*salt;
     float rwWet=max(redwingFilm.w*.68,rwLoad*(1.-smoothstep(rwWaterline-.12,rwWaterline+.24,rwY)));
    `:'float rwWet=redwingFilm.w*.68;';
    const tail=m.name==='Tailplane lacquer'?`
@@ -260,6 +269,12 @@ export function dressRedwing(materials:Iterable<T.Material>,film:RedwingFilm){
     roughnessFactor=clamp(roughnessFactor+.08*rwRib,.1,1.);
     diffuseColor.rgb*=1.-.085*rwRib;`:'';
    shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',line+tail+print+`
+    ${motor?`
+     vec2 cowl=finishPoint.yz;
+     float varnishAge=.5+.5*sin(31.*cowl.x+2.*sin(cowl.y*11.));
+     float stain=smoothstep(.09,.32,abs(finishPoint.x))*(1.-smoothstep(.09,.26,abs(cowl.x)))*varnishAge;
+     diffuseColor.rgb*=1.-stain*vec3(.22,.27,.32);
+     roughnessFactor=mix(roughnessFactor,.19,stain*.57);`:''}
     diffuseColor.rgb*=1.-.145*rwWet;
     roughnessFactor=mix(roughnessFactor,max(.17,roughnessFactor*.51),rwWet*aircraftSkySpecular);
     #include <normal_fragment_begin>`);

@@ -4,7 +4,7 @@ import * as T from 'three';
 // one periodic patch, so filtering a mip can never bleed into an adjacent time.
 export const seaSpectrumSize=128, seaSpectrumFrames=64, seaSpectrumPeriod=6.4;
 export function spectrumTexture(bytes?:Uint8Array){
- const width=bytes?seaSpectrumSize:1,frames=bytes?seaSpectrumFrames:1;
+ const width=bytes?seaSpectrumSize:1,frames=bytes?.length===width*width*128*4?128:bytes?seaSpectrumFrames:1;
  if(bytes&&bytes.byteLength!==width*width*frames*4)throw new Error('Invalid short-wave atlas length');
  const map=new T.DataArrayTexture(bytes??new Uint8Array([128,128,128,85]),width,width,frames);
  map.name='Short waves • slope XZ, height and irradiance';
@@ -26,10 +26,18 @@ export class SeaSpectrum {
  private async load(){
   try{
    const signal=this.controller.signal;
-   const res=await fetch(import.meta.env.BASE_URL+'textures/sea-spectrum-v1.rgba',{signal});
-   if(!res.ok)throw new Error('HTTP '+res.status);
-   const data=new Uint8Array(await res.arrayBuffer());
+   const read=async(name:string)=>{
+    const res=await fetch(import.meta.env.BASE_URL+'textures/'+name,{signal});
+    if(!res.ok)throw new Error('HTTP '+res.status);
+    const bytes=new Uint8Array(await res.arrayBuffer());
+    if(bytes.length!==seaSpectrumSize**2*seaSpectrumFrames*4)throw new Error('Invalid '+name);
+    return bytes;
+   };
+   // Keep the first 64 layers unchanged for buoyancy and local caustics.
+   const [local,remote]=await Promise.all([read('sea-spectrum-v1.rgba'),read('offshore-v1.rgba').catch(()=>null)]);
    if(signal.aborted)return;
+   const data=remote?new Uint8Array(local.length+remote.length):local;
+   if(remote){data.set(local);data.set(remote,local.length);}
    const texture=spectrumTexture(data);
    this.uniform.value.dispose();
    this.uniform.value=texture;
@@ -102,8 +110,8 @@ export const displacementGLSL=windSeaGLSL+`
   // fragment shader replaces those slopes with the filtered spectrum.
   float r=distance(cameraPosition.xz,p);
   float exposure=waveShelter(p).x;
-  // At 1740 m even the longest 87 m wave has zero resolved amplitude.
-  if(r>=1740.)return vec4(0.,0.,0.,exposure);
+  // Fade geometry to the flat horizon after the last resolved long wave.
+  if(r>=2800.)return vec4(0.,0.,0.,exposure);
   vec3 wave=oceanWave(p,time,wind,.025*r);
   if(r>=137.)return vec4(wave,exposure);
   vec2 uv=swellAxis*p/swellScale;

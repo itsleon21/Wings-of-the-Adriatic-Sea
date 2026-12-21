@@ -1,3 +1,5 @@
+import {lensExposure} from '../rendering/LocalIrradiance.ts';
+import {adaptExposure} from '../rendering/ArchipelagoLight.ts';
 import {Observation,requirement} from '../journey/IslandNotes.ts';
 import {IslandNotebook} from '../ui/IslandNotebook.ts';
 import {loading,loadingFailed} from '../ui/Home';
@@ -44,6 +46,8 @@ import {mooringSites} from '../world/Moorings';
 import type {MooringSite} from '../world/Moorings';
 import {CockpitLook} from '../camera/CockpitLook';
 import {FrameMetrics} from './FrameMetrics';
+import {setSkinQuality} from '../rendering/SkinGrain.ts';
+import {foliageRange} from '../world/FoliageDetail.ts';
 import {qualityPresets,resolveQuality} from '../rendering/QualityConfig';
 import type {QualityId} from '../rendering/QualityConfig';
 import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
@@ -90,7 +94,7 @@ export class Game{
  private raceDifficulty=resolveRaceDifficulty(new URLSearchParams(location.search).get('difficulty'));
  private baseAircraft=this.racing?getRaceAircraft(selectedAircraftId()):getAircraft(selectedAircraftId());
  private installed=configuredParts(this.journal.workshop,this.baseAircraft.id,location.search);private aircraft={...this.baseAircraft,tuning:applyParts(this.baseAircraft.tuning,this.installed)};
- private loop:GameLoop;private input:Input;private flight=new FlightController(false,this.aircraft.tuning,!this.racing&&this.graphics.handling==='realistic');private model=new AircraftModel(this.aircraft.id);private chase=new ChaseCamera(this.camera);private world=new World(this.racing?raceStops:[]);private hud:HUD;private disposed=false;private compassForward=new T.Vector3();
+ private loop:GameLoop;private input:Input;private flight=new FlightController(false,this.aircraft.tuning,!this.racing&&this.graphics.handling==='realistic');private model=new AircraftModel(this.aircraft.id);private chase=new ChaseCamera(this.camera);private world=new World(this.racing?raceStops:[]);private hud:HUD;private disposed=false;private lensAxis=new T.Vector3();private compassForward=new T.Vector3();
  private weather=new WeatherController(resolveWeather(new URLSearchParams(location.search).get('weather')));private weatherEffects:WeatherEffects;
  private condensation=new CondensationController();private trailVelocity?:T.Vector3;private trailLoad=1;private wingtipTrails=new WingtipTrails();private beacon=new NavigationBeacon();private mission=new MissionManager();private route=new RouteVisual();private audio=new AudioManager();private paused=false;private started=false;private elapsed=0;private hudTime=0;
  constructor(app:HTMLElement){
@@ -106,7 +110,9 @@ export class Game{
   if(this.fireworksPreview){document.body.classList.add('island-preview');this.previewFireworks();app.insertAdjacentHTML('beforeend','<aside class="island-preview-caption"><small>CELEBRATION / EFFECT PREVIEW</small><h1>完赛烟花 · 效果预览</h1><p>这是烟花效果检查，不记录比赛成绩。</p><a href="?fireworks=1&time=dusk">重新播放 ↗</a><a href="./">返回游戏</a></aside>');}
   if(this.fleetStudy){document.body.classList.add('island-preview');app.insertAdjacentHTML('beforeend',`<aside class="island-preview-caption"><small>ADRIATIC MARINE / VESSEL STUDY</small><h1>${['沿岸客船','渔船','橙帆游艇','金帆游艇'][this.fleetIndex]}</h1><p>木甲板 · 舷窗 · 护栏 · 帆具</p><nav><a href="?fleet=0">沿岸客船</a><a href="?fleet=1">渔船</a><a href="?fleet=2">帆船</a><a href="./">返回游戏</a></nav></aside>`);}
   if(this.overviewIsland){const d=this.overviewIsland;document.body.classList.add('island-preview');app.insertAdjacentHTML('beforeend',`<aside class="island-preview-caption"><small>ISLAND STUDY / ${Math.round(d.rx*2)} × ${Math.round(d.rz*2)} M</small><h1>${d.name}</h1><p>${d.id==='north-coast'?'意大利亚得里亚海沿岸风貌 · 低海岬 · 沙滩与疏林':d.id==='hotel'?'临海酒店 · 石砌护岸 · 四季花园':d.id==='coral'?'三座沙洲 · 浅滩礁链 · 椰林':d.id==='pine'?'石灰岩岬角 · 松岬旧堡 · 废弃军港':d.id==='lighthouse'?'石灰岩高台 · 灯塔 · 守塔人步道':d.id==='cove'?'石灰岩高地 · 环抱沙滩 · 海蚀拱门':d.id==='town'?'山顶风车与残拱 · 台地磨坊 · 海港市集':'避风港湾 · 基地码头 · 层叠林地'}</p><nav>${allLandforms.map(i=>`<a href="?view=${i.id}" ${i.id===d.id?'aria-current="page"':''}>${i.name}</a>`).join('')}</nav><a href="?view=${d.id}${this.shorelineView?'':'&shore=1'}&weather=${this.weather.localWeather}">${this.shorelineView?'返回全岛视角':'近岸细看材质'} ↗</a>${d.id==='harbor'||d.id==='town'?`<a href="?view=${d.id}&street=1">临海街区细看 ↗</a><a href="?view=${d.id}&church=1">教堂近景 ↗</a><a href="?view=${d.id}&harbor=1&time=night&weather=sunny">港湾夜景 ↗</a>`:''}${d.id==='pine'?'<nav><a href="?view=pine&time=morning&weather=sunny">日出俯瞰</a><a href="?view=pine&shore=1&time=morning&weather=sunny">低空看崖</a><a href="?view=pine&elevation=quay&time=morning&weather=sunny">贴水看港</a></nav>':''}<a href="./?album=1#${encodeURIComponent(new URLSearchParams(location.search).get('issue')??'')}">返回空中画报 ↗</a><a href="./">主菜单 ↗</a></aside>`);}
-  this.renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance',logarithmicDepthBuffer:true});this.renderer.setPixelRatio(1);this.renderer.setClearColor(0xaecaca);this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=.82;
+  // The swap chain receives only a fullscreen triangle. MSAA belongs on
+  // the actual scene targets below, before the HDR and temporal passes.
+  this.renderer=new T.WebGLRenderer({antialias:false,powerPreference:'high-performance',logarithmicDepthBuffer:true});this.renderer.setPixelRatio(1);this.renderer.setClearColor(0xaecaca);this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=.82;
   this.renderer.shadowMap.enabled=false;this.hud.get('viewport').append(this.renderer.domElement);this.renderer.domElement.setAttribute('aria-label','群岛飞行场景');
   this.composer=new EffectComposer(this.renderer);
   if(this.antiAliasing==='msaa'){
@@ -321,7 +327,12 @@ export class Game{
   return false;
  }
  private toggleMooring(){if(this.racing&&this.race.state!=='COMPLETED'){this.hud.toast('比赛期间请沿航门飞行；完赛后可以着水靠泊');return;}if(!this.started||this.paused||this.hud.helpOpen()||this.flight.state==='CRASHED')return;if(this.moored){this.moored=undefined;this.spawnedMoored=false;this.hud.toast('已解缆 · 轻加油门驶离栈桥');return;}const site=this.world.moorings.nearest(this.flight.position),distance=Math.hypot(this.flight.position.x-site.berth.x,this.flight.position.z-site.berth.z);if(distance>35||this.flight.groundSpeed>=5||this.flight.state==='AIRBORNE'){this.hud.toast('靠近航图中的栈桥外侧，着水并减速至18 km/h以下，再按 F');return;}const assessment=this.journal.docking(this.flight.groundSpeed,distance);this.flight.moorAt(site.berth.x,site.berth.z,site.heading);this.moored=site;this.spawnedMoored=false;this.input.clear();this.hud.toast(`${site.name} · ${assessment} · F 离泊`);}
- private quality(id:QualityId){this.qualityId=id;this.glare.enabled=id==='high'||id==='ultra';this.daylight.setShadowResolution(id==='ultra'?3072:2048);const p=qualityPresets[id];const scale=this.graphics.height!=='window'&&!this.autoQuality?1:p.resolution;this.resolution.reset(scale);this.setRenderScale(scale);this.daylight.setShadows(p.shadows&&new URLSearchParams(location.search).get('shadows')!=='off');this.world.ocean.setQuality(new URLSearchParams(location.search).get('reflection')==='off'||(this.graphics.reflection==='preset'?!p.reflection:this.graphics.reflection==='off'));this.cloudPass.setResolution(this.cloudScale());(this.hud.get('quality') as HTMLInputElement).value=this.autoQuality?'auto':id;
+ private quality(id:QualityId){this.qualityId=id;
+  this.cloudPass.screenQuality.value=id==='cinema'?15:id==='ultra'?13:id==='high'?7:0;
+  setSkinQuality(id);
+  foliageRange.value={performance:.4,balanced:.68,high:1,ultra:1.18,cinema:1.3}[id];
+  this.world.ocean.setScreenLight(this.cloudPass.screenQuality.value>0,id==='cinema'?1536:id==='ultra'?1152:id==='balanced'?480:768);
+  this.glare.enabled=id==='high'||id==='ultra'||id==='cinema';this.daylight.setShadowResolution(id==='cinema'||id==='ultra'?4096:2048);const p=qualityPresets[id];const scale=this.graphics.height!=='window'&&!this.autoQuality?1:p.resolution;this.resolution.reset(scale);this.setRenderScale(scale);this.daylight.setShadows(p.shadows&&new URLSearchParams(location.search).get('shadows')!=='off');this.world.ocean.setQuality(new URLSearchParams(location.search).get('reflection')==='off'||(this.graphics.reflection==='preset'?!p.reflection:this.graphics.reflection==='off'));this.cloudPass.setResolution(this.cloudScale());(this.hud.get('quality') as HTMLInputElement).value=this.autoQuality?'auto':id;
   for(const option of this.hud.get('guide').querySelectorAll<HTMLInputElement>('input[name="pilot-quality"]'))option.checked=option.value===(this.autoQuality?'auto':id);this.metrics.reset();this.resize();}
  private cloudScale(){return this.graphics.clouds==='high'?.45:this.graphics.clouds==='low'?.20:qualityPresets[this.qualityId].cloudScale;}
  private installDesktopGraphics(){
@@ -448,7 +459,9 @@ export class Game{
   const weather=this.weather.current,humidity=1-T.MathUtils.smoothstep(weather.fogFar,2200,14500);
   this.world.setTimeOfDay(frozen?0:dt,clock.nightness,clock.hour,humidity);
   this.world.ocean.setHull(this.model.root.position,this.flight.heading,this.aircraft.tuning,this.started,this.flight.groundSpeed);
-  this.world.ocean.setWeather(this.weather.backgroundWind,weather.rain,weather.sun*clock.day+.12*clock.nightness,weather.fogNear,weather.fogFar);
+  this.daylight.setWeather(weather,clock);
+  const light=this.daylight.light;
+  this.world.ocean.setWeather(this.weather.backgroundWind,weather.rain,3.1*light.sun,weather.fogNear,weather.fogFar);
   this.world.updateWind(frozen?0:dt,marineWindSpeed(this.weather.backgroundWind));
   if(!frozen){
    const input=this.flight.surfaceInput,airborne=this.flight.state==='AIRBORNE',crashed=this.flight.state==='CRASHED';
@@ -467,7 +480,7 @@ export class Game{
   else if(this.overviewIsland){const d=this.overviewIsland,s=Math.max(d.rx,d.rz);const street=this.streetView||this.churchView?this.world.streetView(d.id,this.churchView):undefined;const elevation=new URLSearchParams(location.search).get('elevation');if(new URLSearchParams(location.search).has('harbor')&&(d.id==='town'||d.id==='harbor')){if(d.id==='harbor')this.camera.position.set(d.x-d.rz*1.85,32,d.z+d.rx*.20);else{const p=townPoint(d,d.x-d.rx*.20,d.z+d.rz*1.85);this.camera.position.set(p.x,32,p.z);}this.camera.lookAt(d.x,Math.max(55,d.height*.32),d.z);}else if(d.id==='hotel'&&elevation){const cx=d.x,cz=d.z;this.camera.up.set(0,1,0);if(elevation==='front'){this.camera.position.set(cx+221,37,cz);this.camera.lookAt(cx+44,32,cz);}
    else if(elevation==='side'){this.camera.position.set(cx+6,48,cz-274);this.camera.lookAt(cx,29,cz);}
    else if(elevation==='rear'){this.camera.position.set(cx-194,95,cz+156);this.camera.lookAt(cx+5,24,cz);}
-   else {this.camera.position.set(cx,259,cz+.01);this.camera.up.set(-1,0,0);this.camera.lookAt(cx,0,cz);}
+   else {this.camera.position.set(cx+29,Math.max(213,346/this.camera.aspect),cz-17);this.camera.up.set(0,0,1);this.camera.lookAt(cx+29,0,cz-17);}
   }else if(d.id==='hotel'){const p=hotelPoint(this.shorelineView?42:410,this.shorelineView?448:910);this.camera.position.set(p.x,this.shorelineView?19:210,p.z);this.camera.lookAt(d.x,32,d.z);
   }else if(d.id==='north-coast'){
    this.camera.position.set(d.x-(this.shorelineView?410:950),this.shorelineView?24:217,d.z+(this.shorelineView?1120:1940));
@@ -496,26 +509,28 @@ export class Game{
   }
   const target=this.started&&!this.photo.active?this.navigationTarget():undefined;
   const compassForward=this.compassForward.set(0,0,-1).applyQuaternion(this.model.root.quaternion);const compassHeading=Math.hypot(compassForward.x,compassForward.z)>.08?-Math.atan2(compassForward.x,-compassForward.z):this.flight.heading;this.beacon.update(target?.kind==='photo'||target?.kind==='custom'?undefined:target,this.camera,this.elapsed);this.hud.navigation(compassHeading,this.flight.position.x,this.flight.position.z,target,this.flight.position.y);
-  this.model.updateDetail(this.camera.position,this.qualityId==='high'||this.qualityId==='ultra');
-  this.model.updateInstruments(frozen?0:dt,this.flight.airspeed,this.flight.altitude,this.chase.view.id==='cockpit',this.flight.throttle,this.flight.velocity.y,this.flight.engineHeat,this.flight.surfaceInput.pitch,this.flight.surfaceInput.roll);this.raceField?.render(interpolation,frozen?0:dt);this.world.updateView(this.camera.position,this.camera.fov,this.renderer.domElement.height);
-  this.renderer.toneMappingExposure+=(.98+clock.nightness*.25+clock.warm*.018-this.renderer.toneMappingExposure)*(1-Math.exp(-dt*(clock.day>.5?1.7:.88)));this.fxaa.uniforms.filmTime.value=this.elapsed;this.fxaa.uniforms.stormFlash.value=this.storm.localFlash;this.fxaa.uniforms.adriaticDay.value=clock.day;this.pirateScene.update(this.elapsed,this.journal.pirateBoatVisible,this.journal.pirateWreckVisible,this.world.ocean.heightAt(pirateBoatPosition.x,pirateBoatPosition.z),clock.nightness);
-  this.daylight.setWeather(weather,clock);this.cloudPass.setAirLight(this.daylight.sunDirection,this.daylight.sunColor,clock.solarElevation,weather.coverage,weather.rain,clock.hour,this.weather.clearing);
+  this.model.updateDetail(this.camera.position,this.qualityId==='high'||this.qualityId==='ultra'||this.qualityId==='cinema');
+  this.model.updateInstruments(frozen?0:dt,this.flight.airspeed,this.flight.altitude,this.chase.view.id==='cockpit',this.flight.throttle,this.flight.velocity.y,this.flight.engineHeat,this.flight.surfaceInput.pitch,this.flight.surfaceInput.roll,this.flight.surfaceInput.yaw);this.raceField?.render(interpolation,frozen?0:dt);this.world.updateView(this.camera.position,this.camera.fov,this.renderer.domElement.height);
+  const metered=lensExposure(light,this.camera.position,this.camera.getWorldDirection(this.lensAxis),this.weatherEffects.cloudImmersionAt(this.camera.position));
+  this.renderer.toneMappingExposure=adaptExposure(this.renderer.toneMappingExposure,metered,dt);
+  this.fxaa.uniforms.filmTime.value=this.elapsed;this.fxaa.uniforms.stormFlash.value=this.storm.localFlash;this.fxaa.uniforms.adriaticDay.value=clock.day;this.pirateScene.update(this.elapsed,this.journal.pirateBoatVisible,this.journal.pirateWreckVisible,this.world.ocean.heightAt(pirateBoatPosition.x,pirateBoatPosition.z),clock.nightness);
+  this.cloudPass.setAirLight(light.solar,this.daylight.sunColor,clock.solarElevation,weather.coverage,weather.rain,clock.hour,this.weather.clearing);
   const celestialLight=this.daylight.celestialReflection;
   const propLight=this.propellerLight;
-  propLight.ambient=T.MathUtils.lerp(.035,clock.day,1-clock.nightness)*(1-weather.rain*.55);
-  propLight.sun.set(...clock.solarDirection,this.daylight.sunReflection);
-  propLight.moon.set(...clock.moonDirection,this.daylight.moonlight*.85);
+  propLight.ambient=light.ambient;
+  propLight.sun.set(light.solar.x,light.solar.y,light.solar.z,light.sun);
+  propLight.moon.set(...clock.moonDirection,light.moon*.85);
   this.model.setPropellerLight(propLight);
   this.model.setNightness(clock.nightness,celestialLight*(1-.74*cloudMass),weather.rain);
   this.world.setAircraftLight(clock.nightness,celestialLight,weather.rain,propLight);
   if(this.raceField)for(const rival of this.raceField.rivals){
    rival.model.setPropellerLight(propLight);
    rival.model.setNightness(clock.nightness,celestialLight,weather.rain);
-   rival.model.updateDetail(this.camera.position,this.qualityId==='high'||this.qualityId==='ultra');
+   rival.model.updateDetail(this.camera.position,this.qualityId==='high'||this.qualityId==='ultra'||this.qualityId==='cinema');
   }
   this.glare.setAtmosphere(clock.warm,clock.nightness,weather.rain,celestialLight);this.islandSurface.sun.copy(this.daylight.sunDirection);this.islandSurface.setNightness(clock.nightness);this.islandSurface.setWetness(weather.wetness);this.weatherEffects.update(frozen?0:dt,this.camera,weather.rain,weather.wind,this.weather.cell?'cloudy':this.weather.localWeather,weather.fogFar,this.started?this.flight.velocity:undefined,this.chase.view.id==='overhead',clock.hour);this.daylight.setCloudLayout(this.weatherEffects.cloudLayout);
   // Cloud optical depth is integrated per view ray, preserving height and distance layers.
-  this.weatherEffects.setLighting(this.daylight.sunDirection,this.daylight.sunColor,clock.day,weather.sun/3.6,clock);const lightFocus=this.started?this.flight.position:this.overviewFocus;this.daylight.update(lightFocus,this.camera,this.started&&!frozen,frozen?0:dt);this.world.ocean.deferMirror=this.daylight.updatedTerrainShadows;this.world.ocean.setLighting(this.daylight.sunDirection,this.daylight.sunColor,this.daylight.fogColor,lightFocus,clock.day,clock.moonDirection,clock.solarDirection,this.daylight.moonlight);this.route.update(this.mission,this.elapsed);this.route.root.visible=false;this.raceVisual.update(this.race,this.elapsed,this.camera);this.fireworks.update(frozen?0:dt,this.fireworksPreview?undefined:this.flight.position);if(this.fireworksPreview&&!this.fireworks.points.visible)this.previewFireworks();
+  this.weatherEffects.setLighting(light.solar,light.keyColor,clock.day,light.sun,clock);const lightFocus=this.started?this.flight.position:this.overviewFocus;this.daylight.update(lightFocus,this.camera,this.started&&!frozen,frozen?0:dt);this.world.ocean.deferMirror=this.daylight.updatedTerrainShadows;this.world.ocean.setLighting(this.daylight.sunDirection,this.daylight.sunColor,this.daylight.fogColor,lightFocus,clock.day,clock.moonDirection,clock.solarDirection,this.daylight.moonlight);this.route.update(this.mission,this.elapsed);this.route.root.visible=false;this.raceVisual.update(this.race,this.elapsed,this.camera);this.fireworks.update(frozen?0:dt,this.fireworksPreview?undefined:this.flight.position);if(this.fireworksPreview&&!this.fireworks.points.visible)this.previewFireworks();
   this.audio.backgroundMusic(this.flight.position,frozen||!this.started||this.flight.state==='CRASHED');
   this.audio.hotelMusic(this.flight.position,this.flight.state!=='AIRBORNE'&&this.flight.state!=='CRASHED',frozen||!this.started||this.flight.state==='CRASHED');
   this.audio.harborHorn(frozen||!this.started||this.flight.state==='CRASHED'?0:dt,this.flight.position,this.flight.heading,()=>this.world.nearbyHarborHorn(this.flight.position));
@@ -530,6 +545,7 @@ export class Game{
   // Keep the wake readable through the takeoff run. Return to full shutter at speed.
   const shutter=.22+.78*T.MathUtils.smoothstep(this.flight.altitude,0,8);
   this.fxaa.uniforms.flightMotion.value=lensActive?Math.max(this.accelerationBlur,raceSpeed)*shutter:0;
+  this.cloudPass.focus.value=this.photo.focusDistance;
   this.fxaa.uniforms.printStock.value=this.photo.active?this.photo.film:0;
   if(this.photo.active){
    const ev=this.renderer.toneMappingExposure;
@@ -586,7 +602,10 @@ export class Game{
   if(this.renderScale===next)return false;
   this.renderScale=next;return true;
  }
- private renderScene(dt:number){const render=()=>this.composer.render(dt);if(this.temporal)this.temporal.withJitter(render);else render();}
+ private renderScene(dt:number){
+  this.model.motionTag.value=this.antiAliasing==='taa'?1:0;
+  this.temporal?.setRigidPose(this.model.root);
+  const render=()=>this.composer.render(dt);if(this.temporal)this.temporal.withJitter(render);else render();}
  private basePixelRatio(){
   const requested=Number(this.graphics.height)/innerHeight;
   return Math.min(this.renderer.capabilities.maxTextureSize/Math.max(innerWidth,innerHeight),Number.isFinite(requested)?requested:1);

@@ -8,7 +8,7 @@ const {pathToFileURL} = require('node:url');
 const origin = 'adriatic://game';
 const root = resolve(__dirname, 'dist');
 const benchmark = process.argv.find(arg => /^--benchmark=(harbor|cloud|night)$/.test(arg))?.split('=')[1];
-const quality = process.argv.find(arg => /^--benchmark-quality=(high|ultra|balanced|performance)$/.test(arg))?.split('=')[1];
+const quality = process.argv.find(arg => /^--benchmark-quality=(high|ultra|cinema|balanced|performance)$/.test(arg))?.split('=')[1];
 const departure = process.argv.includes('--benchmark=departure');
 if (departure) {
   // Keep the scripted flights out of the pilot's log and graphics settings.

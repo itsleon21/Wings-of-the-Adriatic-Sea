@@ -1,5 +1,6 @@
 import {MarineBank,marineBankGLSL,stratusGLSL} from './MarineBank.ts';
-import {seaBounce} from './MarineLight.ts';
+import {ArchipelagoLight} from './ArchipelagoLight.ts';
+export {moonlightAt} from './ArchipelagoLight.ts';
 import {cirrusVeil} from './CirrusVeil.ts';
 import * as T from 'three';
 import {ReflectionBlend,reflectionHours} from './ReflectionBlend.ts';
@@ -17,7 +18,7 @@ import {PackedSunShadows} from './PackedSunShadows.ts';
 /** Linear radiance shared by the distant sea, island haze and sky horizon. */
 export function horizonRadiance(target:T.Color,w:WeatherValues,clock:DaylightValues,afterSunset:number){
  target.setRGB(w.tint[0],w.tint[1],w.tint[2],T.SRGBColorSpace);
- if(w.fogFar>9000)target.lerp(new T.Color(0xa4c9d8),.60*clock.day);
+ target.lerp(new T.Color(0xa4c9d8),.60*clock.day*T.MathUtils.smoothstep(w.fogFar,7500,12000));
  target.lerp(
   new T.Color(.98,.65-.25*clock.sunset,.23-.09*clock.sunset),
   Math.min(.76,clock.warm*.87)*(1-afterSunset*.71)*(1-w.rain*.65),
@@ -29,22 +30,14 @@ export function horizonRadiance(target:T.Color,w:WeatherValues,clock:DaylightVal
  return target.lerp(new T.Color(.004+.0015*veil,.008+.001*veil,.016-.003*veil),night);
 }
 
-/** Directional light that actually reaches land or water from the moon. */
-export function moonlightAt(clock:DaylightValues,weather:WeatherValues,phase:number){
- const smooth=T.MathUtils.smoothstep;
- const elevation=smooth(clock.moonDirection[1],-.004,.17);
- const transmission=(1-.92*smooth(weather.coverage,.18,.94))*(1-.9*weather.rain);
- const mist=smooth(weather.fogFar,1500,7500);
- return elevation*clock.nightness*Math.pow(phase,.8)*transmission*(.20+.80*mist);
-}
-
 /** A common HDR sky and sun drive reflections, aerial perspective and stable near/far shadows. */
 export class Daylight {
- readonly sunDirection=new T.Vector3(-.52,.64,.56).normalize();
+ readonly light=new ArchipelagoLight();
+ readonly sunDirection=this.light.direction;
  private bank=new MarineBank();
  private cirrus=cirrusVeil();
  private readonly twilightFill=new T.Color();
- readonly sunColor=new T.Color(0xffdfae);
+ readonly sunColor=this.light.keyColor;
  readonly fogColor=new T.Color(0x86aebc);
  private stars=createNightStars();private lunarAge=Math.random();
  private sky=new Sky();private environment:T.WebGLRenderTarget;private shadows=new PackedSunShadows();private sunlight=new T.DirectionalLight(0xffdfae,3.1);
@@ -58,6 +51,7 @@ export class Daylight {
  private renderer:T.WebGLRenderer;private hemi=new T.HemisphereLight(0xffedcf,0x8a744b,.16);private scene:T.Scene;private time=0;
  constructor(renderer:T.WebGLRenderer,scene:T.Scene,_camera:T.PerspectiveCamera){
   this.scene=scene;this.renderer=renderer;
+  this.light.update(this.currentClock,this.currentWeather,this.moonIllumination);
   this.sky.scale.setScalar(24000);this.sky.renderOrder=-100;this.sky.frustumCulled=false;this.sky.material.depthTest=false;this.sky.material.depthWrite=false;
   const u=this.sky.material.uniforms;
   u.turbidity.value=2.5;u.rayleigh.value=1.75;u.mieCoefficient.value=.003;u.mieDirectionalG.value=.82;
@@ -136,6 +130,11 @@ export class Daylight {
   scene.add(this.sky,this.stars);
   // Linear HDR radiance includes broad cloud highlights, without a blazing sun-disc reflection.
   this.probeSky=this.sky.clone();this.probeSky.material=this.sky.material.clone();
+  // Sky writes z=w. Draw it after opaque geometry so early depth rejection
+  // skips covered sky pixels. The independent PMREM capture keeps its original order.
+  this.sky.renderOrder=100000;
+  this.sky.material.depthTest=true;
+  this.sky.material.depthFunc=T.LessEqualDepth;
   u.bankMap.value=this.probeSky.material.uniforms.bankMap.value=this.bank.texture;
   this.probeSky.scale.setScalar(1000);this.probeScene.add(this.probeSky);
   this.probeSea=new T.Mesh(new T.PlaneGeometry(4000,4000),new T.MeshBasicMaterial({color:0x6c7979,side:T.DoubleSide}));
@@ -150,13 +149,8 @@ export class Daylight {
  }
  get starStrength(){return this.stars.material.uniforms.strength.value as number;}
  get moonIllumination(){return .5-.5*Math.cos(this.lunarAge*Math.PI*2);}
- get moonlight(){return moonlightAt(this.currentClock,this.currentWeather,this.moonIllumination);}
- get sunReflection(){
-  const clock=this.currentClock,w=this.currentWeather;
-  const transmission=(1-T.MathUtils.smoothstep(w.coverage,.35,.94))*(1-w.rain*.94)*(w.fogFar<3000?.32:1);
-  const sun=T.MathUtils.smoothstep(clock.solarElevation,-.005,.085);
-  return sun*transmission;
- }
+ get moonlight(){return this.light.moon;}
+ get sunReflection(){return this.light.sun;}
  /** Strength of a visible celestial source, independent of the ambient sky fill. */
  get celestialReflection(){return Math.max(this.sunReflection,this.moonlight*.85);}
  get starField(){return this.stars;}
@@ -184,7 +178,7 @@ export class Daylight {
   }
   target.environmentProbe.value=1;target.showSunDisc.value=false;
   target.cloudCoverage.value=0;target.cloudDensity.value=.55;
-  seaBounce(this.probeSea.material.color,this.currentClock,this.currentWeather);
+  this.probeSea.material.color.copy(this.light.sea);
  }
  async warmEnvironment(){
   await this.bank.ready;
@@ -205,9 +199,9 @@ export class Daylight {
 
  setWeather(w:WeatherValues,clock:DaylightValues=daylightAt(12)){
   this.currentWeather=w;this.currentClock=clock;this.lightingHour=clock.hour;this.lightingCoverage=w.coverage;
-  this.sunDirection.fromArray(clock.direction).normalize();this.sunColor.setRGB(clock.color[0],clock.color[1],clock.color[2]);this.sunColor.lerp(this.twilightFill.setHex(0xadc9ed),1-Math.min(1,clock.day/.22));
+  const light=this.light.update(clock,w,this.moonIllumination);
   this.shadows.setWeather(w.coverage,w.wind);
-  this.shadows.setAtmosphere(this.sunDirection,this.sunColor,clock.warm*clock.day*(1-w.rain*.75));
+  this.shadows.setAtmosphere(light.solar,light.keyColor,light.warmth,light.horizon,light.sun,light.skyGain);
   this.stars.material.uniforms.sidereal.value=(clock.hour+9)*Math.PI/12;this.stars.material.uniforms.strength.value=clock.nightness*(1-w.coverage*.94);this.stars.visible=clock.nightness>.02;
   const afterSunset=clock.hour>=16?1-T.MathUtils.smoothstep(clock.solarElevation,-.076,.018):0;
   const u=this.sky.material.uniforms;u.cirrusCover.value=(.32+.10*clock.warm)*T.MathUtils.smoothstep(clock.solarElevation,-.075,.045)*(1-T.MathUtils.smoothstep(w.coverage,.38,.92));
@@ -216,18 +210,11 @@ export class Daylight {
    .80*T.MathUtils.smoothstep(clock.solarElevation,.06,.35)*(1-T.MathUtils.smoothstep(w.coverage,.38,.85)));
   u.bankCover.value=T.MathUtils.smoothstep(w.coverage,.055,.85);
   u.horizonColor.value.copy(this.fogColor);u.weatherVeil.value=Math.max(Math.max(0,(w.coverage-.58)/.42)*.58,.38*(1-T.MathUtils.smoothstep(w.fogFar,2400,4400)));
-  const fog=this.scene.fog as T.Fog;fog.color.copy(this.fogColor);fog.near=w.fogNear*(w.fogFar>9000?.65:1)*(1.-clock.warm*.32)*(1.-clock.nightness*.55);fog.far=w.fogFar*(w.fogFar>9000?.90:1)*(1.-clock.nightness*.45)*(1.-clock.warm*.10);
-  // Cool skylight keeps shaded plaster distinct from the warm, sunlit facade.
-  this.hemi.color.setHex(0xe6ecfa).lerp(this.twilightFill.setRGB(.80+.10*clock.sunset,.85,.98-.12*clock.sunset),clock.warm).lerp(this.twilightFill.setHex(0x95b4da),clock.nightness);
-  seaBounce(this.hemi.groundColor,clock,w).multiplyScalar(1.24)
-   .lerp(this.twilightFill.setRGB(.23,.21,.18),.29*clock.day)
-   .lerp(this.twilightFill.setRGB(.085,.115,.15),clock.nightness);
-  // Retain sky fill in backlight, including before the sun clears the headland.
-  this.hemi.intensity=.08+.31*clock.nightness+(.19+w.ambient*.55)*clock.day+.18*clock.warm;
-  const diffuseSky=clock.day*(.56*w.rain+.49*clock.warm*(1-w.rain));
-  this.hemi.intensity+=diffuseSky;
-  this.scene.environmentIntensity=T.MathUtils.lerp(.66+w.ambient*.34,.65,clock.nightness);this.scene.environmentRotation.set(0,0,0);
-  this.sunlight.intensity=w.sun*clock.day*1.09+.79*this.moonlight;this.sunlight.color.copy(this.sunColor).lerp(new T.Color(0xf0eeE7),w.coverage*.28);
+  const fog=this.scene.fog as T.Fog;fog.color.copy(this.fogColor);fog.near=w.fogNear*(1-.35*T.MathUtils.smoothstep(w.fogFar,7500,12000))*(1.-clock.warm*.32)*(1.-clock.nightness*.55);fog.far=w.fogFar*(1-.10*T.MathUtils.smoothstep(w.fogFar,7500,12000))*(1.-clock.nightness*.45)*(1.-clock.warm*.10);
+  this.hemi.color.copy(light.sky);this.hemi.groundColor.copy(light.ground);
+  this.hemi.intensity=light.skyGain;
+  this.scene.environmentIntensity=light.environment;
+  this.sunlight.intensity=light.key;this.sunlight.color.copy(light.keyColor);
  }
  dispose(){this.disposed=true;this.bank.dispose();this.cirrus.dispose();this.reflectionBlend?.dispose();this.pmrem.dispose();this.probeSky.material.dispose();this.probeSea.geometry.dispose();this.probeSea.material.dispose();this.stars.traverse(o=>{if(o instanceof T.Mesh||o instanceof T.Points||o instanceof T.LineSegments){o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])m.dispose();}});this.shadows.dispose();this.sunlight.dispose();this.environment.dispose();this.sky.material.dispose();this.sky.geometry.dispose();}
 }

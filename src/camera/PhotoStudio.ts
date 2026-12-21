@@ -42,7 +42,7 @@ export class PhotoStudio{
    <div class="film-types"><button aria-pressed="true">原色</button><button aria-pressed="false">暖调</button><button aria-pressed="false">银盐</button></div>
    <label>视角 <output id="focal-readout"></output><input aria-label="摄影视角" type="range" min="22" max="90" value="55"></label>
    <label>曝光 <output id="ev-readout"></output><input aria-label="曝光" type="range" min="-1.5" max="1.5" step=".1" value="0"></label>
-   <div class="proof-options"><label><input type="checkbox" id="photo-grid"> 三分线</label><label><input type="checkbox" id="photo-print"> 明信片边框</label></div>
+   <div class="proof-options"><label><input type="checkbox" id="photo-focus"> 景深</label><label><input type="checkbox" id="photo-grid"> 三分线</label><label><input type="checkbox" id="photo-print"> 明信片边框</label></div>
    <button id="photo-save">保存 PNG</button><button id="photo-clean">隐藏工具栏 · Tab恢复</button><button id="photo-exit">返回飞行</button>
    <p>拖动环绕 · 滚轮缩放 · 右键平移<br>WASD 平移 · Q/E 升降 · P 退出</p><span role="status" id="photo-status"></span>`;
   app.append(this.bar);
@@ -64,6 +64,9 @@ export class PhotoStudio{
   window.addEventListener('keydown',this.down);window.addEventListener('keyup',this.up);window.addEventListener('blur',this.clear);
  }
  private el<E extends HTMLElement=HTMLElement>(selector:string){return this.bar.querySelector<E>(selector)!;}
+ get focusDistance(){
+  return this.active&&this.el<HTMLInputElement>('#photo-focus').checked?this.controls.getDistance():0;
+ }
  private chooseFilm(index:number){
   this.film=index;
   this.bar.querySelectorAll('.film-types button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===index)));

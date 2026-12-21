@@ -34,10 +34,13 @@ export const shadeGround=/* glsl */`
  vec2 shift=groveSun.xz/(max(.36,groveSun.y)*groveArea.zw);
  float shadowLow=texture2D(groveMap,groveUV+shift*3.).r;
  float shadowHigh=texture2D(groveMap,groveUV+shift*10.).g;
+ float fringe=smoothstep(.04,.43,cover)*(1.-smoothstep(.48,.98,cover));
+ // Leaf litter at the transition from open grass to sheltered understory.
+ reflectedLight.indirectDiffuse*=mix(vec3(1.),vec3(.89,.79,.62),fringe*.59);
  float castShade=max(shadowLow,shadowHigh)*lowSun*(1.-islandWetness*.65);
- reflectedLight.directDiffuse*=1.-.47*castShade;
+ reflectedLight.directDiffuse*=1.-.47*castShade-.14*cover;
  reflectedLight.directSpecular*=1.-.5*castShade;
- reflectedLight.indirectDiffuse*=mix(vec3(1.),vec3(.55,.63,.68),cover);
+ reflectedLight.indirectDiffuse*=mix(vec3(1.),vec3(.38,.48,.55),cover);
 `;
 
 // Estimate the sky blocked by raised ground. Opposite slopes cancel on a plane.

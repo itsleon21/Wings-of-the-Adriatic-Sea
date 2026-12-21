@@ -99,6 +99,19 @@ export class CockpitInstruments {
     const rim=new T.Mesh(new T.TorusGeometry(r*1.048,r*.073,10,64),rimMaterial);
     rim.position.z=.0007;dial.add(rim);
    }
+   // Recessed brass retainer and slotted screws sit outside the scale.
+   const retaining=new T.Mesh(new T.TorusGeometry(r*.981,r*.018,8,72),rimMaterial);
+   retaining.position.z=.001;dial.add(retaining);
+   const screws=new T.InstancedMesh(new T.CylinderGeometry(r*.043,r*.05,.0014,12).rotateX(Math.PI*.5),hubMaterial,4);
+   const slots=new T.InstancedMesh(new T.BoxGeometry(.069*r,.014*r,.00032),new T.MeshStandardMaterial({color:0x181711}),4);
+   const bolt=new T.Matrix4();
+   for(let i=0;i<4;i++){
+    const a=.7854+Math.PI*.5*i,x=Math.cos(a)*r*1.04,y=Math.sin(a)*r*1.04;
+    const top=.001+r*.075;
+    screws.setMatrixAt(i,bolt.makeRotationZ(i*.82).setPosition(x,y,top));
+    slots.setMatrixAt(i,bolt.setPosition(x,y,top+.0008));
+   }
+   dial.add(screws,slots);
    if(d.label==='PROPELLER'){
     const arc=new T.RingGeometry(r*.91,r*.95,48,1,Math.PI*1.25,Math.PI*.5);
     this.thermal=new T.Mesh(arc,new T.MeshBasicMaterial({color:0x80dbc0}));
@@ -111,8 +124,10 @@ export class CockpitInstruments {
    pointer.rotation.z=instrumentAngle(-(d.minimum??0),d.maximum-(d.minimum??0));
   });
  }
- update(dt:number,airspeed:number,altitude:number,rpm:number,throttle=0,climb=0,heat=0,pitch=0,roll=0){
+ update(dt:number,airspeed:number,altitude:number,rpm:number,throttle=0,climb=0,heat=0,pitch=0,roll=0,yaw=0){
   this.trim.lever.rotation.x=.49-throttle*.96;
+  this.trim.pedals[0].rotation.x=yaw*.42;
+  this.trim.pedals[1].rotation.x=-yaw*.42;
   this.trim.stick.rotation.set(pitch*.22,0,-roll*.26);
   if(this.thermal){
    this.thermal.geometry.setDrawRange(0,6*Math.round(48*heat/1.25));

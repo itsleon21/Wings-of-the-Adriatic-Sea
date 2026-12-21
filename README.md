@@ -2,12 +2,23 @@
 
 [中文](README.md) · [English](README.en.md) · [日本語](README.ja.md)
 
+![亚德里亚海之翼 · 飞越群岛](public/images/adriatic-launcher-poster.jpg)
+
 驾驶水上飞机，漫游阳光下的亚德里亚风格群岛。
 
 [在线体验](https://eagle-of-the-adriatic-playtest.zola.chatgpt.site) · [三语介绍](https://eagle-of-the-adriatic-playtest.zola.chatgpt.site/about.html?lang=zh)
 
 公开试玩，无需注册或登录任何账号。
 
+
+## 飞行画廊
+
+![红翼一号迎着晨光离水](docs/screenshots/v0453/dawn.jpg) | ![俯瞰珊瑚群岛](docs/screenshots/v0453/coral.jpg)
+:---: | :---:
+![风车小镇](docs/screenshots/v0453/windmills.jpg) | ![花园酒店上空的横滚](docs/screenshots/v0453/hotel.jpg)
+![M.5 飞越浅滩](docs/screenshots/v0453/m5.jpg) | ![MC.72 从灯塔岛起飞](docs/screenshots/v0453/lighthouse.jpg)
+
+![飞向夕阳](docs/screenshots/v0453/sunset.jpg)
 
 ## 游戏特色
 

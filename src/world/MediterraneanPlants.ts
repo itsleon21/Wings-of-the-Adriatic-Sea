@@ -1,3 +1,5 @@
+import {splitWoodland} from '../rendering/StaticBatches.ts';
+import type {SettlementLayout} from './SettlementLayout.ts';
 import * as T from 'three';
 import {islands,pineGrove,random,terrainHeight,townPoint} from './WorldConfig.ts';
 import {terrainSurfaceHeight} from './TerrainSurface.ts';
@@ -11,7 +13,7 @@ export type PlantSpecies=typeof plantSpecies[number];
 const treeSpecies=new Set<PlantSpecies>(['cypress','olive','holm-oak','tamarisk','stone-pine','aleppo-pine','carob','fig','poplar','strawberry-tree']);
 interface PlantInstance {x:number;y:number;z:number;sx:number;sy:number;sz:number;angle:number;color:number;axis?:T.Vector3}
 /** Adriatic evergreen woodland, silver olive groves, salt-tolerant scrub and flowering verges. */
-export function addMediterraneanPlants(root:T.Group,occupied:(x:number,z:number,padding?:number)=>boolean,onView?:(update:(position:T.Vector3,scale?:number)=>void)=>void,reflect?:(close:T.Group,distant:T.Group)=>void,shade?:(id:string,x:number,z:number,r:number,tall:boolean)=>void){
+export function addMediterraneanPlants(root:T.Group,occupied:(x:number,z:number,padding?:number)=>boolean,onView?:(update:(position:T.Vector3,scale?:number)=>void)=>void,reflect?:(close:T.Group,distant:T.Group)=>void,shade?:(id:string,x:number,z:number,r:number,tall:boolean)=>void,layouts?:ReadonlyMap<string,SettlementLayout>){
  const batches=new Map<PlantSpecies|'trunk',PlantInstance[]>();for(const id of[...plantSpecies,'trunk'] as const)batches.set(id,[]);
  // Instances are already generated island by island. Remember those ranges
  // so a distant island cannot extend the bounds of a nearby grove.
@@ -31,7 +33,7 @@ export function addMediterraneanPlants(root:T.Group,occupied:(x:number,z:number,
    let placed=0;
    for(let attempt=0;placed<target&&attempt<target*80;attempt++){
     const lx=(rng()-.5)*d.rx*2.03,lz=(rng()-.5)*d.rz*2.03;
-    const {x,z}=d.id==='town'?townPoint(d,d.x+lx,d.z+lz):{x:d.x+lx,z:d.z+lz};
+    const {x,z}=d.id==='town'?townPoint(d,d.x+lx,d.z+lz):d.id==='harbor'?{x:d.x-lz,z:d.z+lx}:{x:d.x+lx,z:d.z+lz};
     const h=terrainHeight(d,x,z);
     const slope=Math.hypot(terrainHeight(d,x+3,z)-terrainHeight(d,x-3,z),terrainHeight(d,x,z+3)-terrainHeight(d,x,z-3))/6;
     if(h<(species==='reed'?.15:1.8)||h>(species==='reed'?2.2:species==='tamarisk'?25:d.height*.92)||slope>.65||inTakeoffChannel(d,x,z,30)||occupied(x,z,tree?11:3))continue;
@@ -149,13 +151,50 @@ export function addMediterraneanPlants(root:T.Group,occupied:(x:number,z:number,
     placed++;
    }counts[d.id][species]=placed;
   }
+  // Side gardens follow each house bearing. Keep frontages and streets open.
+  const garden=random(d.seed+73811);
+  for(const plot of layouts?.get(d.id)?.houses??[]){
+   if(garden()>.76||plot.kind==='HouseBoatyard')continue;
+   const side=garden()<.5?-1:1,c=Math.cos(plot.angle),s=Math.sin(plot.angle);
+   const tree=garden()<.38,along=(garden()-.5)*plot.depth*.6;
+   for(let j=-1;j<=2;j++){
+    const tall=j===0&&tree,r=tall?1.4+garden()*.7:1.15+garden()*1.1;
+    const dx=side*(plot.width*.66+r+.6+garden()),dz=along+j*2.65;
+    const x=plot.x+c*dx+s*dz,z=plot.z-s*dx+c*dz;
+    if(occupied(x,z,r)||inTakeoffChannel(d,x,z,30))continue;
+    const y=terrainSurfaceHeight(d,x,z);
+    if(y<2.4||Math.abs(y-plot.ground)>3.5)continue;
+    const angle=garden()*Math.PI*2;
+    if(tall){
+     const h=8+garden()*8;
+     batches.get('trunk')!.push({x,y:y+h*.14,z,sx:.28,sy:h*.34,sz:.28,angle,color:0x76634e});
+     batches.get('cypress')!.push({x,y:y+h*.08,z,sx:r,sy:h*.92,sz:r,angle,color:0x445e39});
+    }else{
+     batches.get(j===1?'rosemary':'mastic')!.push({x,y:y+r*.21,z,sx:r,sy:r*.61,sz:r*.81,angle,
+      color:[0x596839,0x718451,0x476340,0x858657][Math.floor(garden()*4)]});
+    }
+    shade?.(d.id,x,z,r*(tall?2.4:1.6),tall);
+   }
+  }
   for(const [key,list] of batches)end.set(key,list.length);
  }
  const dummy=new T.Object3D(),tint=new T.Color(),detailedCrowns:T.InstancedMesh[]=[];
  for(const [species,instances] of batches){
   if(!instances.length)continue;
   let geo:T.BufferGeometry;
-  if(species==='trunk')geo=new T.CylinderGeometry(.49,1,1,6);
+  if(species==='trunk'){
+   geo=new T.CylinderGeometry(.49,1,1,10,3,true);
+   const p=geo.attributes.position,tint=new Float32Array(p.count*3);
+   for(let i=0;i<p.count;i++){
+    const a=Math.atan2(p.getZ(i),p.getX(i)),y=p.getY(i);
+    const ridge=Math.cos(5*a+y*1.7)+.42*Math.sin(3*a-y*4.5);
+    const radius=1+.069*ridge+.12*(.5-y)**4;
+    p.setXYZ(i,p.getX(i)*radius,y,p.getZ(i)*radius);
+    const shade=.84+.16*ridge+.11*y;
+    tint.set([shade,shade*.96,shade*.91],i*3);
+   }
+   geo.setAttribute('color',new T.BufferAttribute(tint,3));geo.computeVertexNormals();
+  }
   else if(species==='cypress')geo=cypressCrown();
   else if(species==='stone-pine')geo=stonePinePad();
   else if(species==='reed'){geo=new T.ConeGeometry(1,1,4);geo.translate(0,.5,0);}
@@ -183,7 +222,7 @@ export function addMediterraneanPlants(root:T.Group,occupied:(x:number,z:number,
    mesh.name=`Mediterranean vegetation / ${species}`;
    mesh.castShadow=species!=='lavender'&&species!=='reed'&&species!=='broom';
    grove.close.add(mesh);
-   if(species!=='trunk'&&species!=='cypress'&&treeSpecies.has(species))detailedCrowns.push(mesh);
+   if(species!=='trunk'&&species!=='cypress'&&(treeSpecies.has(species)||['oleander','juniper','mastic','rosemary'].includes(species)))detailedCrowns.push(mesh);
    const proxy=grove.silhouettes[species==='trunk'||species==='cypress'?species:'crown'];
    for(let i=start;i<end;i++){
     const v=instances[i];
@@ -218,12 +257,13 @@ export function addMediterraneanPlants(root:T.Group,occupied:(x:number,z:number,
   for(const type of ['crown','trunk','cypress'] as const){
    const list=silhouettes[type];if(!list.length)continue;
    const mesh=plantBatch(forms[type],list,0,list.length);
-   mesh.name=distant.name+' / '+type;mesh.castShadow=true;distant.add(mesh);
+   mesh.material.userData.leafy=type!=='trunk';mesh.name=distant.name+' / '+type;mesh.castShadow=true;distant.add(mesh);
   }
   root.add(close,distant);
   reflect?.(close,distant);
  }
  const updateCanopy=addCanopyDetails(root,detailedCrowns);
+ for(const grove of groves)splitWoodland(grove.close);
  onView?.((eye,scale=1)=>{
   for(const {close,distant,island:d} of groves){
    const reach=Math.max(d.rx,d.rz)+(close.visible?1300:1100)*Math.max(1,scale);

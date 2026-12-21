@@ -1,8 +1,8 @@
-import * as T from 'three';import {islands} from '../world/WorldConfig.ts';
+import * as T from 'three';import {islands,terrainRadii} from '../world/WorldConfig.ts';
 /** A compact static light bake for warm street bounce; real nearby lamps add moving specular light. */
 type Source={x:number;y:number;z:number};
 export function createSettlementLightMap(lamps:readonly Source[],windows:readonly Source[]=[]){
- const towns=islands.filter(d=>d.id==='harbor'||d.id==='town'),size=256,width=size*towns.length,data=new Uint8Array(width*size*4),areas=towns.map(d=>new T.Vector4(d.x,d.z,d.rx*2.25,d.rz*2.25));
+ const towns=islands.filter(d=>d.id==='harbor'||d.id==='town'),size=256,width=size*towns.length,data=new Uint8Array(width*size*4),areas=towns.map(d=>{const {rx,rz}=terrainRadii(d);return new T.Vector4(d.x,d.z,rx*2.25,rz*2.25);});
  for(const tile of towns.keys())for(const pane of [false,true])for(const p of pane?windows:lamps){
   const range=pane?21:50,sigma=pane?6:17;
   const area=areas[tile],cx=(p.x-area.x)/area.z*size+size/2,cz=(p.z-area.y)/area.w*size+size/2,rx=range/area.z*size,rz=range/area.w*size;

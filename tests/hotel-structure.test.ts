@@ -43,6 +43,20 @@ test('hotel stairs provide continuous rising treads and parked flying boat stays
   const hits=new T.Raycaster(origin,new T.Vector3(0,-1,0)).intersectObjects(solid,false);
   assert.ok(hits.some(h=>Math.abs(h.point.y-expected)<.01),`missing connected tread ${i}`);
  }
+ // The main pier belongs to Moorings. Keep the previously duplicated finger clear.
+ const old=hotelPoint(-110*hotelWidthScale,250);
+ const down=new T.Vector3(0,-1,0);
+ assert.equal(new T.Raycaster(new T.Vector3(old.x,10,old.z),down).intersectObjects(solid,false).length,0);
+ for(const side of [-1,1]){
+  let h=hotelElevation(6.06)*hotelScale;
+  for(let i=0;i<5;i++){
+   const p=hotelPoint((-85+side*(14.2-i*1.2))*hotelWidthScale,198);
+   const tread=new T.Raycaster(new T.Vector3(p.x,6,p.z),down).intersectObjects(solid,false)[0];
+   assert.ok(tread && tread.point.y>h && tread.point.y-h<.23);
+   h=tread.point.y;
+  }
+  assert.ok(Math.abs(h-3.3)<.03);
+ }
  assert.equal(hotel.root.getObjectByName('Hotel jetty / moored tender'),undefined);
  const boat=hotel.root.getObjectByName('Hotel side pier / moored M5');assert.ok(boat);
  const bounds=new T.Box3().setFromObject(boat),berth=mooringSites.find(s=>s.id==='hotel')!.berth;

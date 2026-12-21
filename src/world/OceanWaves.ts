@@ -9,6 +9,7 @@ const bands=[
  [1.31,49,.27,1.8],[1.76,37,.22,5.2],[1.04,27,.19,3.2],
  [windHeading-.59,17,.19,2.1],[windHeading+.41,11,.14,.7],
  [windHeading+.04,6.7,.073,4.1],[windHeading-.83,4.1,.048,5.9],
+ [.53,163,.147,3.75],[.82,271,.106,.77],[.16,439,.081,5.18],
 ];
 export const waveComponents=bands.map(([angle,wavelength,weight,phase])=>{
  const k=Math.PI*2/wavelength;
@@ -21,6 +22,7 @@ const seaTrains=waveComponents.map((wave,i)=>{
  const angle=1.23+i*2.39996;
  // More energy in crossing wind waves, without lifting the long swell
  // that controls dock clearance. Groups advance at half phase speed.
+ if(i>=10)return {...wave,px:Math.cos(angle)*.0018,pz:Math.sin(angle)*.0018,bend:1.4,shelterMix:.95,mouthMix:0};
  return {...wave,weight:wave.weight*(i<5?1:i<8?1.22:1.34),px:Math.cos(angle)*(.0048+i*.0011),pz:Math.sin(angle)*(.0048+i*.0011),bend:2.1+(i%4)*.72,shelterMix:i<6?.40:.65,mouthMix:i<6?0:.28};
 });
 export function sampleOceanWaves(x:number,z:number,time:number,wind:number){

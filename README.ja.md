@@ -2,12 +2,23 @@
 
 [中文](README.md) · [English](README.en.md) · [日本語](README.ja.md)
 
+![アドリア海の翼](public/images/adriatic-launcher-poster.jpg)
+
 水上機で、陽光あふれるアドリア海風の島々を巡るシングルプレイヤーゲーム。
 
 [オンライン体験](https://eagle-of-the-adriatic-playtest.zola.chatgpt.site) · [紹介ページ](https://eagle-of-the-adriatic-playtest.zola.chatgpt.site/about.html?lang=ja)
 
 公開デモ：登録・ログイン不要です。
 
+
+## フライトギャラリー
+
+![夜明けのレッドウィング](docs/screenshots/v0453/dawn.jpg) | ![サンゴ諸島](docs/screenshots/v0453/coral.jpg)
+:---: | :---:
+![風車の町](docs/screenshots/v0453/windmills.jpg) | ![ガーデンホテルでの横転](docs/screenshots/v0453/hotel.jpg)
+![浅瀬を飛ぶ M.5](docs/screenshots/v0453/m5.jpg) | ![灯台島で離水する MC.72](docs/screenshots/v0453/lighthouse.jpg)
+
+![夕日に向かって](docs/screenshots/v0453/sunset.jpg)
 
 ## ゲーム内容
 

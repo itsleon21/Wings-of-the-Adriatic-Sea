@@ -1,5 +1,6 @@
 import {fitTailLight} from '../rendering/RedwingFinish.ts';
 import {fleetFittings} from '../rendering/FleetFittings.ts';
+import {AirframeLOD} from '../rendering/AirframeLOD.ts';
 import {prepareAircraftMeshes} from '../rendering/AircraftSurface.ts';
 import {createPropellerDisc,type PropellerLight} from '../aircraft/PropellerDisc.ts';
 import {propellerBlur,propellerVisualAdvance} from '../aircraft/PropellerDynamics.ts';
@@ -105,7 +106,7 @@ export class TouringAircraft{
    holdBudget:0,weatherHold:false,stopRemaining:0,speed:0,pitch:0,bank:0,yaw:NaN,rotor:0,rotorAngle:0,closeDetail:false,closeFittings:false,
    position:new T.Vector3(),previousPosition:new T.Vector3(),
    orientation:new T.Quaternion(),previousOrientation:new T.Quaternion(),
-   near:[] as T.Object3D[],far:[] as T.Object3D[],fittings:undefined as T.Object3D|undefined,props:[] as TouringPropeller[]};
+   skin:new AirframeLOD(),near:[] as T.Object3D[],far:[] as T.Object3D[],fittings:undefined as T.Object3D|undefined,props:[] as TouringPropeller[]};
  });
  private readonly chartRoutes=this.planes.flatMap(p=>p.chartRoutes);
  private readonly direction=new T.Vector3();
@@ -138,6 +139,7 @@ export class TouringAircraft{
  private installModel(plane:(typeof this.planes)[number],scene:T.Group){
   prepareAircraftMeshes(scene,false,4,this.skySpecular,plane.service.id);
   fleetFittings(scene,plane.service.id);
+  plane.skin.build(scene,true);
   fitTailLight(scene,this.tailNight);
   plane.fittings=scene.getObjectByName('CloseFittings');
   if(plane.fittings)plane.fittings.visible=plane.closeFittings;
@@ -367,6 +369,7 @@ export class TouringAircraft{
  view(eye:T.Vector3){
   for(const plane of this.planes){
    const distance=plane.group.position.distanceToSquared(eye);
+   plane.skin.update(distance/(plane.group.scale.x**2));
    const warming=this.warmingDetail;
    plane.group.visible=warming!==undefined||distance<4000**2;
    const threshold=(plane.closeDetail?410:320)*plane.group.scale.x;

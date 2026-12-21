@@ -15,3 +15,12 @@ test('chine spray rises above the surface, travels after liftoff and expires',()
  for(let i=0;i<20;i++)fan.update(1/30,0,-100,0,30,false,1.26,.3,0,0,0,()=>0);
  assert.equal(fan.mesh.visible,false);
 });
+
+test('port wave strike lifts the port spray without lifting the opposite side',()=>{
+ const fan=new SprayFan();
+ for(let i=0;i<8;i++)fan.update(1/30,0,-i,0,25,true,.56,.3,.12,1,1,()=>0,1,0);
+ const positions=fan.mesh.geometry.attributes.position;
+ assert.ok(positions.getY(32)>positions.getY(35)+.08);
+ fan.reset();
+ assert.equal(fan.mesh.visible,false);
+});

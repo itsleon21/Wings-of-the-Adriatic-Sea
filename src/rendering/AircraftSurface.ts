@@ -1,5 +1,6 @@
 import {fleetFinish} from './FleetFinish.ts';
 import * as T from 'three';
+import {skinField} from './SkinGrain.ts';
 import {repairAircraftTangents} from './AircraftGeometry.ts';
 
 /** Upgrade GLTF standard surfaces so metal anisotropy and fabric specular controls really apply. */
@@ -131,6 +132,8 @@ export function prepareAircraftSurface(material:T.MeshPhysicalMaterial,hasAO:boo
  // in the shader as well as roughening the material in the flight model.
  material.onBeforeCompile=shader=>{
   shader.uniforms.aircraftSkySpecular=skySpecular;
+  shader.uniforms.motionTag=(skySpecular as T.IUniform<number>&{motion?:T.IUniform<number>}).motion??{value:0};
+  shader.fragmentShader='uniform float motionTag;\n'+shader.fragmentShader;
   shader.fragmentShader='uniform float aircraftSkySpecular;\n'+shader.fragmentShader.replace(
    '#include <aomap_fragment>',`#include <aomap_fragment>
    // Open water contributes cooler, weaker bounce than the unobstructed sky.
@@ -163,7 +166,7 @@ export function prepareAircraftSurface(material:T.MeshPhysicalMaterial,hasAO:boo
   }
   // Preserve broad changes of finish across the airframe at chase-camera distance.
   // Object-space variation is stable as the aircraft and camera travel together.
-  if(finish||variedFinish){
+  if(finish||variedFinish||formedSkin){
    shader.vertexShader='varying vec3 finishPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nfinishPoint=position;');
    shader.fragmentShader='varying vec3 finishPoint;\n'+shader.fragmentShader;
   }
@@ -181,12 +184,17 @@ export function prepareAircraftSurface(material:T.MeshPhysicalMaterial,hasAO:boo
     roughnessFactor=clamp(roughnessFactor+.024*brushDetail,.18,.89);`);
   }
   if(formedSkin){
+   shader.uniforms.skinField=skinField;
+   shader.fragmentShader='uniform sampler2D skinField;\n'+shader.fragmentShader.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+    vec2 wearUV=vec2(finishPoint.z+.16*finishPoint.x,finishPoint.x+.83*finishPoint.y)*.43;
+    float wear=(texture2D(skinField,wearUV).r-.5)*(1.-smoothstep(6.,24.,length(vViewPosition)));
+    roughnessFactor=clamp(roughnessFactor+.34*wear,.08,1.);`);
    // Slight pillowing between sheet attachments turns the reflected horizon as
    // the aircraft banks. Height is in model metres and vanishes below pixel size.
    shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
     vec2 panelStation=vec2(finishPoint.x*1.46+.08*finishPoint.z,finishPoint.z*1.13+.34*finishPoint.y);
     vec2 panelEdge=sin(3.14159*panelStation);
-    float skinHeight=.0048*panelEdge.x*panelEdge.x*panelEdge.y*panelEdge.y
+    float skinHeight=.00019*wear+.0048*panelEdge.x*panelEdge.x*panelEdge.y*panelEdge.y
         *(1.-smoothstep(.12,.43,max(fwidth(panelStation.x),fwidth(panelStation.y))));
     vec3 skinDx=dFdx(-vViewPosition),skinDy=dFdy(-vViewPosition);
     vec3 skinU=cross(skinDy,normal),skinV=cross(normal,skinDx);
@@ -291,6 +299,7 @@ export function prepareAircraftSurface(material:T.MeshPhysicalMaterial,hasAO:boo
     gl_FragColor.rgb*=1.-.19*outline*daylightPaint;
    #endif
    if(any(isnan(gl_FragColor.rgb))||any(isinf(gl_FragColor.rgb)))gl_FragColor.rgb=diffuseColor.rgb*.2;
+   if(motionTag>.5&&gl_FragColor.a>.999)gl_FragColor.a=4.;
    gl_FragColor.rgb=clamp(gl_FragColor.rgb,vec3(0.),vec3(64.));`);
   if(!hasAO)return;
   shader.vertexShader='attribute vec4 aircraftAO; varying float vAircraftAO;\n'+shader.vertexShader;

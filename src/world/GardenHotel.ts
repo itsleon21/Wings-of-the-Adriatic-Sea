@@ -1,14 +1,17 @@
+import {indexStaticSurface} from '../rendering/StaticBatches.ts';
+import {terraceShade} from '../rendering/TerraceShade.ts';
 import {boatplaneHulls} from './HullContact.ts';
 import {AircraftModel} from '../aircraft/AircraftModel.ts';
 import {buildHarborBoat,docksideVesselScale} from './VesselModel.ts';
 import {LighthouseBeacon} from './LighthouseBeacon.ts';
+import {courtyardBake} from '../rendering/CourtyardBake.ts';
 import {foliateCrown,cypressCrown} from './PlantGeometry.ts';
 import {roomGlass,tintGlass} from './WindowLight.ts';
 import {HotelLightVolume,type HotelLamp} from '../rendering/HotelLightVolume.ts';
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {hotelIsland,hotelScale,hotelWidthScale,hotelArchitectureWidth,hotelElevation,hotelPlan,hotelGardenX,insideHotel,random} from './WorldConfig.ts';
-/** Original Hotel Adriano, authored from the supplied five-view reference in metre units. */
+/** Original Hotel Adriano, authored from the supplied four-view reference in metre units. */
 export class GardenHotel{
  readonly mooredAircraft=new AircraftModel('m5');
  private nightBoats=new T.Group();
@@ -33,23 +36,32 @@ export class GardenHotel{
  private lanterns=new T.MeshStandardMaterial({color:0xffe3b3,emissive:0xffb65e,emissiveIntensity:0});
  private lightPools=new T.MeshBasicMaterial({color:0xffb560,transparent:true,opacity:0,depthWrite:false});
  readonly root=new T.Group();
- private windows=roomGlass(new T.MeshStandardMaterial({color:0x54706c,roughness:.28,metalness:.12}),true);
+ private windows=roomGlass(new T.MeshStandardMaterial({color:0x233943,roughness:.19,metalness:.06}),true);
  private windowSpill:HotelLightVolume;
  constructor(blockers:T.Box3[]){
   const d=hotelIsland,rng=random(d.seed),batches=new Map<T.Material,T.BufferGeometry[]>();this.root.name='Garden Hotel / villa, sea walls and flowering garden';this.root.position.set(d.x,0,d.z);this.root.rotation.y=Math.PI/2;this.root.scale.setScalar(hotelScale);
   const mat=(color:number,roughness=.88)=>new T.MeshStandardMaterial({color,roughness});
-  const stone=mat(0xc5b798),trim=mat(0xe5dbc1),plaster=mat(0xe6d9b9),roof=mat(0xa95130),wood=mat(0x8c724f),iron=mat(0x46574d,.55),lawn=mat(0x879363),copper=mat(0x6f8865,.56),shadow=mat(0x354b45),water=mat(0x669c91,.25);
-  stone.color.setHex(0xf2e6cc);stone.map=stoneTexture();stone.bumpMap=stone.map;stone.bumpScale=.19;roof.map=roofTexture();roof.bumpMap=roof.map;roof.bumpScale=.15;roof.color.setHex(0xffffff);roof.userData.architecture=true;plaster.userData.architecture=true;
-  const shutters=mat(0xd3c3a1);
+  const stone=mat(0xc5b798),trim=mat(0xe5dbc1),plaster=mat(0xd6c8ab),roof=mat(0xa95130),wood=mat(0x8c724f),iron=mat(0x46574d,.55),lawn=mat(0x879363),copper=mat(0x465b59,.56),shadow=mat(0x354b45),water=mat(0x669c91,.25);
+  stone.color.setHex(0xd8d1c5);stone.map=stoneTexture();stone.bumpMap=stone.map;stone.bumpScale=.19;roof.map=roofTexture();roof.bumpMap=roof.map;roof.bumpScale=.15;roof.color.setHex(0xffffff);roof.userData.architecture=true;plaster.userData.architecture=true;
+  const shutters=mat(0xab9c77);
   const foliage=[0x3e5931,0x516c36,0x667b3e,0x7f8a47,0x4b6a48,0x8b9858].map(c=>mat(c));
   const flowers=[0xe6c6d5,0xd0b3dc,0xf1e4c0,0xd7bc69,0xe2a6ae,0xadbbd3].map(c=>mat(c));
   const lamps:HotelLamp[]=[],lanternColour=new T.Color(0xffb873);
 
+  const terrace=terraceShade();
+  for(const m of foliage)m.userData.leafy=true;
+  for(const m of [plaster,trim,stone,lawn])m.userData.terrace=terrace;
+  lawn.userData.turf=true;
+  stone.addEventListener('dispose',()=>terrace.texture.dispose());
   let architecture=false;
   const add=(geo:T.BufferGeometry,m:T.Material,x=0,y=0,z=0,r=new T.Euler())=>{
    geo.applyMatrix4(new T.Matrix4().compose(new T.Vector3(x,y,z),new T.Quaternion().setFromEuler(r),new T.Vector3(1,1,1)));
    const positions=geo.getAttribute('position');
    for(let i=0;i<positions.count;i++)positions.setXYZ(i,hotelGardenX(positions.getX(i)*(architecture?hotelArchitectureWidth:hotelWidthScale),positions.getZ(i)),hotelElevation(positions.getY(i)),positions.getZ(i));
+   if(m===plaster){
+    geo.computeBoundingBox();
+    if(geo.boundingBox!.min.y<=hotelElevation(27.5))terrace.building(geo.boundingBox!);
+   }
    geo.computeVertexNormals();
    if(geo.index){const name=geo.name,g=geo.toNonIndexed();g.name=name;geo.dispose();geo=g;}
    const p=geo.attributes.position,n=geo.attributes.normal,uv=new Float32Array(p.count*2);
@@ -85,7 +97,7 @@ export class GardenHotel{
    box(stone,ax,11,az,4,32,4);box(trim,ax,29.5,az,5,1.2,5);
   }
   // Battered masonry ribs grow out of the sea wall and stop at the coping.
-  const wallStone=mat(0xd3c7ab);wallStone.map=stone.map;
+  const wallStone=mat(0xccc3af);wallStone.map=stone.map;wallStone.userData.terrace=terrace;wallStone.bumpMap=stone.map;wallStone.bumpScale=.14;
   for(let i=0;i<outline.length;i++){
    const [ax,az]=outline[i],[bx,bz]=outline[(i+1)%outline.length];
    const len=Math.hypot(bx-ax,bz-az),nx=(bz-az)/len,nz=(ax-bx)/len;
@@ -101,20 +113,36 @@ export class GardenHotel{
     g.computeVertexNormals();add(g,wallStone);
    }
   }
-  box(plaster,116,32.5,107,12,11,16);hip(116,38,107,14,18,7);
-  arch(wood,116,27.2,115.25,4.8,8);
+  // Stair lodge and sloping stone buttresses on the landing side.
+  box(plaster,111,34.5,103,24,15,28);hip(111,42,103,27,32,10);
+  for(const z of [96,109]){
+   arch(shadow,123.25,31,z,5,8,Math.PI/2);
+   arch(this.windows,123.62,31.5,z,3.7,6.7,Math.PI/2);
+   box(trim,123.5,31,z,2,.8,6);
+  }
+  for(const x of [-84,-54,-4,74]){
+   arch(stone,x,15,190.35,4.6,6.2);arch(shadow,x,15.6,190.72,2.4,4.8);
+  }
+  for(const x of [-95,-66,67,95]){
+   const rib=new T.BoxGeometry(7,27,1),v=rib.attributes.position;
+   for(let i=0;i<v.count;i++){
+    const h=v.getY(i)+12.8;
+    v.setXYZ(i,v.getX(i)*(1.25-h*.01),h,(v.getZ(i)+.5)*(3.35-h*.086));
+   }
+   add(rib,wallStone,x,0,189.95);
+  }
+  arch(wood,114,27.2,117.25,4.8,8);
   arch(trim,45,-1,190.65,17,12);arch(iron,45,-.5,191.02,14,10.5);for(let x=39;x<=51;x+=1.4)box(iron,x,4,191.5,.22,9,.25);
   // Close-fitting timber boardwalk; one side staircase climbs all the way from the sea.
-  box(wood,0,5.67,198,268,.65,9);box(wood,129,5.67,78,9,.65,231);box(wood,-110,5.67,218.75,9,.65,32.5);
+  box(wood,0,5.67,198,268,.65,9);box(wood,129,5.67,78,9,.65,231);
   for(let x=-130;x<134;x+=4){box(wood,x,6.05,198,.12,.12,9);for(const z of[194.8,201.2])cyl(wood,x,.35,z,.25,10.6,.3,7);}
   for(let z=-36;z<193.5;z+=4){box(wood,129,6.05,z,9,.12,.12);cyl(wood,131,.35,z,.25,10.6,.3,7);}
-  for(let z=205;z<=234;z+=4)for(const x of[-113,-107])cyl(wood,x,.35,z,.25,10.6,.3,7);
-  // Two connected berthing fingers: southwest and east, clear of the aircraft approach.
-  box(wood,-110,5.67,257.5,9,.65,45);
-  for(let z=237;z<=280;z+=4){
-   box(wood,-110,6.05,z,9,.12,.12);
-   for(const x of[-113,-107])cyl(wood,x,.35,z,.25,10.6,.3,7);
+  // Moorings supplies the east jetty. Steps join its 3.3 m deck to the lower boardwalk.
+  for(const side of [-1,1])for(let i=0;i<5;i++){
+   const height=6.06+(i+1)*.33;
+   box(wood,-85+side*(14.2-i*1.2),height-.19,198,1.21,.38,8.9);
   }
+  // The transverse finger is reserved for the parked flying boat.
   box(wood,178.5,5.67,-24,108,.65,9);
   for(let x=128;x<=232;x+=4){
    box(wood,x,6.05,-24,.12,.12,9);
@@ -156,7 +184,7 @@ export class GardenHotel{
   blockers.push(new T.Box3().setFromObject(flyingBoat.root));
   architecture=true;
   // One connected villa at the seaward end; every elevation uses the same coordinates.
-  // Storeys 27–43–59–75, roof ridge 95; the tower shaft starts at the foundation.
+  // Two storeys with eaves at 75 and a ridge at 105 in villa coordinates.
   box(plaster,0,51,104,114,48,84);box(trim,0,28,104,118,2,88);
   // Broad hipped street roof, ridge parallel to the front elevation.
   const mainRoof=new T.BufferGeometry();
@@ -168,28 +196,72 @@ export class GardenHotel{
   // Rear cross-wing touches the main block, rather than a collection of detached roofs.
   box(plaster,12,47,42,90,40,48);hip(12,67,42,98,56,24);
   box(plaster,-35,37,46,35,20,50);hip(-35,47,46,41,56,10);
-  // Entrance porch on the garden side, grounded on the same terrace.
+  // Rusticated surrounds on the garden wing.
+  for(const z of [29,49])for(const y of [30,46]){
+   for(const k of [-1,1])box(shutters,57.86,y+5.2,z+k*5.4,.6,9,2.1);
+   box(trim,58,y+.25,z,1.8,.7,9.6);
+   box(wood,58.14,y+5.4,z,.42,9,.34);
+  }
+  // Raised garden entrance and flared limestone steps.
   box(plaster,12,34,13,23,14,15);hip(12,41,13,29,21,9);
+  arch(stone,12,30.6,5.24,11.3,10.3,Math.PI);
+  arch(wood,12,30.9,4.86,8.6,9.2,Math.PI);
+  box(iron,12,34.4,4.43,.28,7,.28);
+  for(let i=0;i<6;i++){
+   const rise=4.2-i*.63;
+   box(stone,12,27+rise/2,3.6-i*1.85,15+i*1.5,rise,1.95);
+  }
   for(const y of [28,50,74.6]){
    box(trim,0,y,146.3,115,.7,1.4);
    for(const side of [-1,1])box(trim,side*57.3,y,104,1.4,.7,84);
   }
   for(const x of [-55,55])for(let y=30;y<75;y+=3)box(stone,x,y,146.8,3,1.35,1.5);
   const frontWindow=(x:number,y:number,w=7,h=10)=>{
-   arch(trim,x,y,146.8,w+1.7,h+1.1);arch(this.windows,x,y+.7,147.15,w,h);
+   arch(trim,x,y,146.8,w+1.7,h+1.1);arch(shadow,x,y+.45,147.14,w+.85,h+.65);
+   arch(this.windows,x,y+.7,147.5,w,h);
+   box(wood,x,y-.24,147.28,w+1.6,.35,1.2);
    box(trim,x,y+.2,147.6,w+2,.6,1.8);
-   box(trim,x,y+h*.5,147.55,.3,h-.5,.25);box(trim,x,y+h*.62,147.55,w,.25,.25);
-   for(const side of [-1,1])box(shutters,x+side*(w/2+1.8),y+h*.47,147.3,2,h-.2,.45);
+   box(trim,x,y+h*.5,147.94,.44,h-.5,.4);box(trim,x,y+h*.62,147.94,w,.39,.4);
+   if(x!==0)for(const side of [-1,1]){
+    const sx=x+side*(w/2+1.8);
+    box(wood,sx,y+h*.47,147.1,2.55,h,.62);
+    box(shutters,sx,y+h*.47,147.48,2.1,h-.55,.44);
+    for(let j=1;j<7;j++)box(wood,sx,y+j*h*.13,147.75,2,.18,.24);
+   }
   };
-  for(const x of [-44,-28,28,44])for(const y of [30,54])frontWindow(x,y,7.8,14);
+  for(const x of [-46,-33,-20,20,33,46])for(const y of [32,55])frontWindow(x,y,6.5,13);
+  // Subdivide the central loggia into three lights.
+  for(const side of [-1,1]){
+   box(stone,side*3.35,58,148.16,.64,14,.67);
+   box(trim,side*3.35,51.5,148.24,1.05,.95,1);
+  }
+  // Shadow reveals around the projecting centre bay.
+  for(const side of [-1,1]){
+   box(wood,side*11.7,51,146.55,.9,47,1.4);
+   box(stone,side*10.6,51,147.25,1.65,47,2.9);
+   for(let i=0;i<10;i++)box(trim,side*54.7,30+i*4.7,146.85,3.9,2.75,1.8);
+  }
+  for(const y of [48.5,72.8])box(wood,0,y,146.15,113,.48,.54);
   for(const side of [-1,1])for(const z of [76,96,118,136])for(const y of [30,54]){
    arch(trim,side*57.3,y,z,8.4,11.1,side*Math.PI/2);
    arch(this.windows,side*57.65,y+.7,z,6.8,9.8,side*Math.PI/2);
    box(trim,side*58.2,y+.3,z,1.9,.65,9.6);
+   for(const k of [-1,1]){
+    box(wood,side*57.55,y+5.3,z+k*5.7,.45,10,2.65);
+    box(shutters,side*57.84,y+5.3,z+k*5.7,.44,9.3,2.13);
+   }
    box(wood,side*58.1,y+5.3,z,.35,8.4,.38);
    box(wood,side*58.1,y+6.6,z,.35,.38,6.6);
   }
-  for(const x of [-20,0,22,44])for(const y of [30,46]){
+  // Recessed garden loggia, sill courses and cornice returns.
+  for(const y of [28,44,66.5]){
+   box(trim,12,y,17.5,90,1,1.6);
+   box(trim,57.35,y,40,1.55,1,45);
+  }
+  for(const x of [-20,0,26,44])for(const y of [30,46]){
+   box(trim,x,y+.3,17,9,.75,2);
+   for(const side of [-1,1])box(shutters,x+side*5.25,y+5,17.1,2,9,.65);
+   box(wood,x,y+5,16.9,.32,9,.34);
    arch(trim,x,y,17.7,8,11,Math.PI);arch(this.windows,x,y+.6,17.3,6.5,9.5,Math.PI);
   }
   for(const side of [-1,1])for(const z of [29,49])for(const y of [30,46]){
@@ -205,7 +277,22 @@ export class GardenHotel{
   gable.bezierCurveTo(-4,26,-7,22,-7,15);gable.bezierCurveTo(-7,8,-12,8,-14,0);
   add(new T.ExtrudeGeometry(gable,{depth:2,bevelEnabled:true,bevelSegments:2,bevelSize:.35,bevelThickness:.2,curveSegments:20}),trim,0,72,145.9);
   arch(this.windows,0,78,148.25,6,9);
+  // Carved scrolls trace the gable, with a recessed quatrefoil below the clock.
+  const profile=gable.getPoints(24).map(v=>new T.Vector3(v.x,v.y,0));
+  for(const [z,r,m] of [[148.25,.95,wood],[148.99,.64,stone]] as const){
+   add(new T.TubeGeometry(new T.CatmullRomCurve3(profile),64,r,7,false),m,0,72,z);
+  }
+  add(new T.CircleGeometry(3.3,24),shadow,0,92.1,148.35);
+  add(new T.TorusGeometry(3.4,.57,6,28),stone,0,92.1,148.85);
+  for(let i=0;i<8;i++){
+   const spoke=new T.BoxGeometry(.33,5.9,.33).rotateZ(i*Math.PI/8);
+   add(spoke,trim,0,92.1,148.74);
+  }
   for(const y of [47,75]){
+   box(shadow,0,y-.95,150,19,.85,8);
+   box(wood,0,y+2.35,153.5,17,3,.56);
+   box(stone,0,y+4.9,154,19,.8,1.8);
+   for(const side of [-1,1])balustrade(side*8.45,151,6,false,y+2.7);
    box(trim,0,y,150.5,17,1.2,8);balustrade(0,154,17,true,y+2.7);
    for(const x of [-6,6])box(stone,x,y-1.8,149.5,1.4,3.4,3);
   }
@@ -225,6 +312,26 @@ export class GardenHotel{
    }
    arch(trim,x,base+.5,faceZ+.25,6.8,9.3);arch(this.windows,x,base+1,faceZ+.65,5.2,8);
 
+  }
+  // Two gabled attic lights on the narrow ends of the main hip.
+  for(const side of [-1,1]){
+   box(plaster,side*51,87,104,14,10,10);
+   const pediment=new T.Shape();pediment.moveTo(-5,0);pediment.lineTo(0,6);pediment.lineTo(5,0);pediment.closePath();
+   add(new T.ExtrudeGeometry(pediment,{depth:14,bevelEnabled:false}),plaster,side*44,92,104,new T.Euler(0,side*Math.PI/2,0));
+   for(const k of [-1,1])add(new T.BoxGeometry(16,.8,9).rotateX(k*.84),roof,side*51,95,104+k*2.6);
+   arch(wood,side*58.1,83,104,7,9,side*Math.PI/2);
+   arch(this.windows,side*58.55,83.5,104,5.4,8,side*Math.PI/2);
+  }
+  // Garden-facing dormers project from the rear hip.
+  for(const x of [-31,31]){
+   box(plaster,x,88,80,9,9,13);
+   arch(shadow,x,84,73.24,6,8,Math.PI);arch(this.windows,x,84.5,72.85,4.2,7,Math.PI);
+   for(const sign of [-1,1]){
+    const pitch=new T.BoxGeometry(7.7,.9,15).rotateZ(-sign*.78);
+    add(pitch,roof,x+sign*2.55,94,79.6);
+   }
+   const peak=new T.Shape();peak.moveTo(-4.5,0);peak.lineTo(0,4.6);peak.lineTo(4.5,0);peak.closePath();
+   add(new T.ExtrudeGeometry(peak,{depth:12,bevelEnabled:false}),plaster,x,92,73.55);
   }
   // The chimney feet penetrate the slopes; weathering bands sit above the flashed joint.
   for(const [x,z,top] of [[-40,96,107.5],[37,111,109],[-20,39,92],[44,39,85]]){
@@ -252,18 +359,20 @@ export class GardenHotel{
   for(const y of [106,110,122])box(trim,towerX,y,towerZ,15,1,15);
   for(let side=0;side<4;side++){
    const angle=side*Math.PI/2,face=new T.Group();face.name='Hotel clock face';
-   face.add(new T.Mesh(new T.CircleGeometry(3.5,32),trim));
-   face.add(new T.Mesh(new T.TorusGeometry(3.7,.25,8,32),stone));
+   face.add(new T.Mesh(new T.CircleGeometry(4.4,32),stone));
+   face.add(new T.Mesh(new T.TorusGeometry(4.52,.45,8,32),iron));
    for(let hour=0;hour<12;hour++){
-    const a=hour*Math.PI/6,mark=new T.Mesh(new T.BoxGeometry(.22,.6,.16),iron);
-    mark.position.set(Math.sin(a)*2.9,Math.cos(a)*2.9,.18);mark.rotation.z=-a;face.add(mark);
+    const a=hour*Math.PI/6,mark=new T.Mesh(new T.BoxGeometry(.39,.86,.22),iron);
+    mark.position.set(Math.sin(a)*3.65,Math.cos(a)*3.65,.18);mark.rotation.z=-a;face.add(mark);
    }
    for(const [length,turn] of [[2.5,-Math.PI/3],[1.7,Math.PI/6]]){
-    const hand=new T.Mesh(new T.BoxGeometry(.23,length,.2),iron);
+    const hand=new T.Mesh(new T.BoxGeometry(.45,length,.2),iron);
     hand.position.set(-Math.sin(turn)*length/2,Math.cos(turn)*length/2,.35);hand.rotation.z=turn;face.add(hand);
    }
    face.position.set((towerX+Math.sin(angle)*6.6)*hotelArchitectureWidth,hotelElevation(116),towerZ+Math.cos(angle)*6.6);face.rotation.y=angle;this.root.add(face);
   }
+  for(const y of [105.1,121.2])box(iron,0,y,119,15,.7,15);
+  for(const x of [-5.9,5.9])for(const z of [113,125])box(stone,x,114,z,1.7,13,1.75);
   cyl(trim,0,123,119,7.7,1.4,7.7,16);
   for(let i=0;i<8;i++){const a=i*Math.PI/4;cyl(trim,Math.cos(a)*5.3,127.5,119+Math.sin(a)*5.3,.55,8);}
   // Visible bell and arched lintels connect the open lantern columns to the dome.
@@ -275,7 +384,13 @@ export class GardenHotel{
   }
   cyl(trim,0,131.5,119,7.7,1,7.7,16);
   add(new T.SphereGeometry(7.3,24,16,0,Math.PI*2,0,Math.PI/2),copper,0,132,119);
-  cyl(iron,0,141,119,.18,5);add(new T.SphereGeometry(.6,12,8),trim,0,143.7,119);
+  cyl(iron,0,132,119,8,.8,8,24);
+  for(let j=0;j<8;j++){
+   const rib=new T.TorusGeometry(7.35,.21,5,16,Math.PI/2).rotateY(j*Math.PI/4);
+   add(rib,iron,0,132,119);
+  }
+  cyl(iron,0,142,119,.32,8);add(new T.SphereGeometry(1.46,12,8),copper,0,141.4,119);
+  add(new T.ConeGeometry(.84,3,8),iron,0,146,119);
   this.beacon.root.position.set(0,hotelElevation(127.5),119);this.beacon.root.scale.setScalar(.30);this.root.add(this.beacon.root);
 
   architecture=false;
@@ -301,13 +416,22 @@ export class GardenHotel{
    }
    const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(verts,3));geo.computeVertexNormals();add(geo,trim);
   };
-  gardenPath([[12,3],[0,-24],[-28,-59],[8,-94],[32,-132],[8,-175]],6);
+  gardenPath([[14,-5],[0,-24],[-28,-59],[8,-94],[32,-132],[8,-175]],6);
   gardenPath([[-92,-150],[-55,-135],[0,-118],[55,-104],[94,-125]]);
   gardenPath([[-28,-59],[-73,-76],[-75,-125],[-55,-163],[-19,-155],[8,-175]],5.4);
   gardenPath([[55,-104],[69,-134],[48,-156],[8,-175]],4.6);
   gardenPath([[0,-24],[59,-54],[74,-77],[55,-104]]);
 
-  const bush=(x:number,z:number,r:number,m:T.Material,y=28)=>{const g=foliateCrown(Math.abs(Math.round(x+z))%5,6);g.scale(r,1.1+r*.45,r*.85);add(g,m,x,y,z);};
+  const bush=(x:number,z:number,r:number,m:T.Material,y=28)=>{const g=foliateCrown(Math.abs(Math.round(x+z))%5,12);g.scale(r,1.1+r*.45,r*.85);add(g,m,x,y,z);};
+  // Parterres flank the axial walk, with a clear route out to the pergola.
+  for(const [x,z] of [[-37,-26],[58,-19]]){
+   box(stone,x,27.86,z,33,1.05,15);
+   box(lawn,x,28.42,z,30,.38,12);
+   for(let i=-4;i<=4;i++){
+    for(const k of [-1,1])bush(x+i*3.35,z+k*5,1.95,foliage[1],29);
+    bush(x+i*3.2,z,2.1,flowers[x<0?1:3],29.4);
+   }
+  }
   for(let i=0;i<255;i++){
    const x=(rng()-.5)*190,z=-177+rng()*121;if(pathSamples.some(p=>Math.hypot(p.x-x,p.z-z)<7))continue;
    if(!insideHotel(hotelGardenX(x*hotelWidthScale,z),z))continue;
@@ -315,7 +439,24 @@ export class GardenHotel{
    if(edge||i%3===0)for(let j=0;j<3;j++)bush(x+(rng()-.5)*r*1.7,z+(rng()-.5)*r*1.7,1.9+rng()*1.8,flowers[(Math.floor((z+180)/29)+Math.floor((x+110)/43)+j%2)%flowers.length],30+r*.5+rng());
   }
   // Natural flowering trees: uneven crowns and a shaded rear grove, no evenly spaced orchard rows.
-  const tree=(x:number,z:number,h:number,bloom=false)=>{cyl(wood,x,27+h*.36,z,.5,h*.72,.85,7);for(let j=0;j<8;j++){const a=rng()*6.28,r=rng()*6;const g=foliateCrown(j%6,8);g.scale(3+rng()*3.7,2.5+rng()*3.5,3+rng()*3.7);add(g,bloom&&j%3===0?flowers[j%flowers.length]:foliage[Math.floor(rng()*foliage.length)],x+Math.cos(a)*r,27+h-4+rng()*5,z+Math.sin(a)*r);}};
+  const tree=(x:number,z:number,h:number,bloom=false)=>{
+   cyl(wood,x,27+h*.32,z,.46,h*.66,.88,8);
+   for(let j=0;j<8;j++){
+    const a=rng()*6.28,r=rng()*6,g=foliateCrown(j%6,8);
+    g.scale(3+rng()*3.7,2.5+rng()*3.5,3+rng()*3.7);
+    const leaf=foliage[Math.floor(rng()*foliage.length)];
+    const top=new T.Vector3(x+Math.cos(a)*r,27+h-4+rng()*5,z+Math.sin(a)*r);
+    const base=new T.Vector3(x,27+h*(.39+.025*j),z),axis=top.clone().sub(base);
+    const centre=base.lerp(top,.5);
+    add(new T.CylinderGeometry(.13,.36,axis.length(),6),wood,centre.x,centre.y,centre.z,
+     new T.Euler().setFromQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),axis.normalize())));
+    add(g,leaf,top.x,top.y,top.z);
+    if(bloom&&j%3===0){
+     const petals=foliateCrown(j%5,5);petals.scale(2.4,1.3,2.25);
+     add(petals,flowers[j%flowers.length],top.x,top.y+2.7,top.z);
+    }
+   }
+  };
   for(const [cx,cz] of [[-62,-145],[55,-90],[70,-154],[-78,-66]]){
    for(let j=0;j<6;j++){
     const angle=rng()*Math.PI*2, radius=Math.sqrt(rng())*28;
@@ -335,45 +476,114 @@ export class GardenHotel{
    }
   }
   // Tall cypresses frame the roof and extend through the side garden, like the reference silhouette.
-  for(const [x,z,h]of[[-71,89,109],[-82,59,76],[70,73,119],[83,21,77],[-61,-28,68],[65,-61,79],[-65,-87,58],[57,-136,66],[-79,-145,43]]){
+  for(const [x,z,h]of[[-101,136,91],[-86,151,70],[-110,109,64],[-82,59,76],[103,73,126],[-99,16,94],[107,45,74],[93,13,65],[-61,-28,68],[65,-61,79],[-65,-87,58],[57,-136,66],[-79,-145,43],[34,-155,48]]){
    // Position at the edge of the narrowed strip, clear of the unscaled facade.
    const px=z>0?Math.sign(x)*Math.max(Math.abs(x),92):x;
    cyl(wood,px,27+h*.075,z,.45,h*.15,.75,7);
    const crown=cypressCrown();
+   const family=Math.abs(Math.round(x*13+z*7))%6;
+   const width=[.84,1.15,.97,1.08,.91,1.04][family],lean=[-.38,.21,-.17,.07,.35,-.22][family];
+   const contour=(y:number)=>width*(1+(.5-y)*(.16*family-.35));
+   const points=crown.attributes.position;
+   for(let i=0;i<points.count;i++){
+    const y=points.getY(i),r=contour(y);
+    points.setXYZ(i,points.getX(i)*r+lean*y*y,y,points.getZ(i)*r);
+   }
+   crown.computeVertexNormals();
    crown.scale(6.1+h*.033,h*.95,5.6+h*.027).rotateY(x*.37);add(crown,foliage[0],px,27+h*.065,z);
    // Upright branch sprays interrupt the outline while keeping the pointed leader.
    const branches=random(7281+x*13+z);
    for(let j=0;j<23;j++){
     const level=.06+.77*j/23,angle=j*2.4+branches()*.56;
-    const spread=Math.sin(Math.PI*Math.pow(level,.69))*(7+h*.03);
-    const radius=(1.4+branches()*1.15)*(1-level*.55);
+    const spread=Math.sin(Math.PI*Math.pow(level,.69))*(7+h*.03)*contour(level);
+    const radius=(2.25+branches()*1.45)*(1-level*.55);
     const spray=cypressCrown(6);
-    spray.scale(radius,h*(.11+.09*branches()),radius*.83);
-    spray.rotateZ(-.16-branches()*.15).rotateY(-angle);
-    add(spray,foliage[[0,1,4][j%3]],px+Math.cos(angle)*spread*.92,27+h*(.065+.95*level),z+Math.sin(angle)*spread*.83);
+    spray.scale(radius,h*(.085+.072*branches()),radius*.83);
+    spray.rotateZ(-.055-branches()*.08).rotateY(-angle);
+    add(spray,foliage[[0,1,4][j%3]],px+Math.cos(x*.37)*lean*level*level*(6.1+h*.033)+Math.cos(angle)*spread*.77,27+h*(.065+.95*level),z-Math.sin(x*.37)*lean*level*level*(6.1+h*.033)+Math.sin(angle)*spread*.72);
    }
 
   }
+  // Windward shrubs frame the facade and spill over the parapet.
+  const border=random(592);
+  for(const side of [-1,1]){
+   for(let j=0;j<21;j++){
+    const x=side*(73+border()*31),z=120+border()*44;
+    if(side>0&&x>98&&z<129)continue;
+    const r=6+border()*8;
+    bush(x,z,r,foliage[j%5],28+r*.38);
+   }
+   for(let j=0;j<13;j++){
+    const x=side*(46+border()*52);
+    bush(x,187+border()*3,4+border()*6,foliage[j%5],28.3);
+   }
+  }
+  // Overlapping tree groups on the sheltered side of the entrance.
+  const grove=random(7512);
+  for(const [cx,cz,h] of [[-56,164,20],[-82,148,16],[81,143,17],[-81,9,15],[85,-35,12],[43,-165,13]]){
+   cyl(wood,cx,27+h*.33,cz,.5,h*.69,1,7);
+   for(let i=0;i<7;i++){
+    const a=i*2.4,r=i===0?0:grove()*7+3;
+    const g=foliateCrown(i%5,9);
+    g.scale(6+grove()*4,5+grove()*4,6+grove()*3);
+    add(g,foliage[[1,2,4,2,1,3,4][i]],cx+r*Math.cos(a),27+h-r*.54,cz+r*Math.sin(a));
+   }
+  }
   // Side borders, ivy spilling over wall copings and a private garden pavilion.
   for(let i=0;i<140;i++){const side=i%2?1:-1,z=-171+rng()*340,x=side*(z< -45?94+rng()*5:108+rng()*7);bush(x,z,2+rng()*3,foliage[i%foliage.length],28);if(i%2===0)bush(x,z,1+rng(),flowers[i%flowers.length],31);}
+  // Rooted fans follow the actual wall tangent. Keep the gate and stair clear.
+  const ivy=random(2159);
   for(let i=0;i<outline.length;i++){
-   const [ax,az]=outline[i],[bx,bz]=outline[(i+1)%outline.length],len=Math.hypot(bx-ax,bz-az);
+   const [ax,az]=outline[i],[bx,bz]=outline[(i+1)%outline.length];
+   const length=Math.hypot(bx-ax,bz-az),dx=(bx-ax)/length,dz=(bz-az)/length;
    const front=az===190&&bz===190;
-   for(let j=0;j<Math.floor(len/12);j++){
-    const t=rng(),x=ax+(bx-ax)*t,z=az+(bz-az)*t,nx=(bz-az)/len,nz=(ax-bx)/len;
-    if(front&&Math.abs(x-34)<25||x>120&&z>110)continue;
-    const fall=4+12*rng(),tufts=Math.ceil(fall/2);
-    for(let k=0;k<tufts;k++){
-     const u=k/tufts,sway=Math.sin(u*3+j)*1.3;
-     const leaf=new T.IcosahedronGeometry(1,0);leaf.scale((1-u*.7)*2.5,2.1,(1-u*.7)*2);
-     const xx=x+nx*.65+(bx-ax)/len*sway,zz=z+nz*.65+(bz-az)/len*sway;
-     add(leaf,foliage[(i+j+k%2)%foliage.length],xx,27.8-u*fall,zz);
-     if(front&&k%3===0)bush(xx+nx,zz+nz,1.05,flowers[j%flowers.length],28-u*fall);
+   const patches=front?[[.18,21,10],[.37,12,5],[.69,21,12],[.89,9,6]]:
+    Array.from({length:Math.floor(length/48)},(_,j)=>[(j+.28+ivy()*.4)/Math.floor(length/48),8+ivy()*10,6+ivy()*9]);
+   for(const [t,width,drop] of patches){
+    const mat:number[]=[];
+    let previous:number[]|undefined;
+    const vertex=(u:number,h:number,reach:number)=>[ax+dx*u+dz*reach,h,az+dz*u-dx*reach];
+    for(let offset=-width;offset<=width;offset+=1.6+ivy()*.91){
+     const along=t*length+offset;
+     if(along<2||along>length-2)continue;
+     const x=ax+dx*along,z=az+dz*along;
+     if(front&&Math.abs(x-45)<12||x>120&&z>87){previous=undefined;continue;}
+     const lengthDown=drop*(1-Math.abs(offset/width)*.78)*(.56+.44*ivy());
+     // Lace the tendrils together below the parapet, with an uneven hem.
+     const strip=[...vertex(along,28.8,.8),...vertex(along,28.55-lengthDown*.88,.94+ivy()*.46)];
+     if(previous)mat.push(...previous.slice(0,3),...strip,...previous.slice(0,3),...strip.slice(3),...previous.slice(3));
+     previous=strip;
+     const tone=1+Math.floor(ivy()*2);
+     for(let k=0;k<=lengthDown;k+=1.15+ivy()*.68){
+      const u=k/lengthDown,spread=(1-u*.74)*(2+ivy()*1.3);
+      const sway=Math.sin(k*.54+t*16+offset*.28)*1.06,reach=1.08+ivy()*.62;
+      const tuft=new T.IcosahedronGeometry(1,0);
+      tuft.scale(spread,1.56+ivy()*.61,.72+.46*(1-u)).rotateY(-Math.atan2(dz,dx));
+      const xx=x+dx*sway+dz*reach,zz=z+dz*sway-dx*reach;
+      add(tuft,foliage[ivy()<.7?tone:4],xx,28.55-k,zz);
+      if(ivy()<.09&&u<.76)add(new T.IcosahedronGeometry(.54,0),flowers[i%2?1:0],xx+dz*1.45,28.8-k,zz-dx*1.45);
+     }
+    }
+    if(mat.length){
+     const backing=new T.BufferGeometry();
+     backing.setAttribute('position',new T.Float32BufferAttribute(mat,3));
+     add(backing,foliage[1]);
     }
    }
   }
   architecture=true;
-  for(let i=0;i<38;i++){const x=(rng()-.5)*108,y=31+rng()*42;if(Math.abs(x)<10||Math.abs((x+5)%13)<4)continue;const g=new T.IcosahedronGeometry(1,0);g.scale(1+rng(),1.6+rng()*2,.35);add(g,foliage[i%foliage.length],x,y,147.95);}
+  // A climbing vine branches across the left string course below the shutters.
+  for(const [origin,height,reach] of [[-52,26,33],[52,14,-8]]){
+   for(let j=0;j<height+Math.abs(reach);j++){
+    const x=origin+Math.sign(reach)*Math.max(0,j-height)+Math.sin(j*.44);
+    const y=28+Math.min(j,height)+Math.sin(j*.41)*.72;
+    const leaves=new T.IcosahedronGeometry(1,0);
+    leaves.scale(1.6+ivy(),1.4+ivy(),1.1);
+    add(leaves,foliage[1+Math.floor(ivy()*2)],x,y,147.64);
+    if(j>height&&ivy()<.28)for(let k=1;k<2+ivy()*5;k++)
+     add(new T.IcosahedronGeometry(1.16,0),foliage[1],x+.5*Math.sin(k),y-k,147.53);
+   }
+  }
   architecture=false;
   cyl(trim,-65,28,-114,9,1.4,9,8);for(let i=0;i<8;i++){const a=i*Math.PI/4;cyl(trim,-65+Math.cos(a)*7,33,-114+Math.sin(a)*7,.35,9);}add(new T.ConeGeometry(11,8,8),roof,-65,40,-114);
   cyl(stone,0,28,-118,8,1.2);cyl(water,0,28.7,-118,7,.2);cyl(trim,0,30,-118,.7,2.6);cyl(trim,0,31.5,-118,3,.5);
@@ -423,18 +633,22 @@ export class GardenHotel{
   // Brass wall lantern brackets and a discreet ceramic sign frame the entrance.
   for(const x of[-11,11]){box(iron,x,35,148.8,.35,.35,3.5);cyl(this.lanterns,x,34.4,150.1,.7,1.9,.65,8);add(new T.ConeGeometry(1.0,.8,8),copper,x,35.75,150.1);}
   box(wood,-46,29.3,184,4.3,4.2,.3);box(trim,-46,29.3,184.2,3.8,3.7,.12);
-  // Cream oval hotel plaque on the sea wall; no reference imagery is embedded in the asset.
-  const oval=new T.CircleGeometry(1,40);oval.scale(15,6,1);add(oval,trim,32,18,191.1);
+  // A small plaque above the quay door leaves the limestone face visible.
+  const oval=new T.CircleGeometry(1,40);oval.scale(8,2.3,1);add(oval,trim,45,13.9,191.1);
   // Keep the skyline at long range without drawing thousands of flowers
   // and cypress sprays smaller than a pixel. Reuse the actual crown bounds.
   const proxyPositions:number[]=[],proxyTints:number[]=[];
   const shell=new T.IcosahedronGeometry(1,0),vertex=shell.attributes.position;
   const centre=new T.Vector3(),extent=new T.Vector3();
+  const bake=courtyardBake(batches,[stone,trim,plaster,roof,wood,iron,lawn,shutters,wallStone]);
   for(const [material,parts]of batches){
    const m=material as T.MeshStandardMaterial,petals=flowers.includes(m);
    const greenery=foliage.includes(m);
    if(greenery)for(const part of parts){
     part.computeBoundingBox();part.boundingBox!.getCenter(centre);part.boundingBox!.getSize(extent);
+    if(part.boundingBox!.max.y>hotelElevation(27)&&part.boundingBox!.min.y<hotelElevation(54)){
+     terrace.plant(centre.x,centre.z,Math.max(extent.x,extent.z)*.85+1.7,centre.y>hotelElevation(42));
+    }
     if(Math.max(extent.x,extent.y,extent.z)<4.4)continue;
     extent.multiplyScalar(.57);
     for(let i=0;i<vertex.count;i++){
@@ -445,6 +659,8 @@ export class GardenHotel{
     }
    }
    const geometry=mergeGeometries(parts,false)!;parts.forEach(g=>g.dispose());
+   bake(geometry,m);
+   indexStaticSurface(geometry);
    const mesh=new T.Mesh(geometry,material);mesh.castShadow=!petals;mesh.receiveShadow=true;
    this.root.add(mesh);
    if(greenery||petals)this.fineGarden.push(mesh);
@@ -454,11 +670,12 @@ export class GardenHotel{
   silhouette.setAttribute('position',new T.Float32BufferAttribute(proxyPositions,3));
   silhouette.setAttribute('color',new T.Float32BufferAttribute(proxyTints,3));silhouette.computeVertexNormals();
   const crown=new T.Mesh(silhouette,new T.MeshStandardMaterial({vertexColors:true,roughness:1}));
+  crown.material.userData.leafy=true;
   this.distantGarden.name='Hotel / distant canopy';this.distantGarden.add(crown);
   this.root.add(this.distantGarden);this.setDetail(true);
   if(typeof document!=='undefined'){
    const cafe=document.createElement('canvas');cafe.width=384;cafe.height=320;const cc=cafe.getContext('2d')!;cc.fillStyle='#eee3c8';cc.fillRect(0,0,384,320);cc.fillStyle='#46564c';cc.textAlign='center';cc.font='italic 46px Georgia';cc.fillText('Caffè',192,110);cc.fillText('Adriano',192,173);cc.font='23px Georgia';cc.fillText('espresso · limonata',192,246);const cafeTexture=new T.CanvasTexture(cafe);cafeTexture.colorSpace=T.SRGBColorSpace;const cafeSign=new T.Mesh(new T.PlaneGeometry(3.65*hotelWidthScale,3.55*.90),new T.MeshStandardMaterial({map:cafeTexture,roughness:.85}));cafeSign.name='Hotel / Caffè Adriano terrace menu';cafeSign.position.set(-46*hotelWidthScale,hotelElevation(29.3),184.31);this.root.add(cafeSign);
-   const canvas=document.createElement('canvas');canvas.width=512;canvas.height=192;const ctx=canvas.getContext('2d')!;ctx.clearRect(0,0,512,192);ctx.fillStyle='#594732';ctx.font='italic 58px Georgia';ctx.textAlign='center';ctx.fillText('Hotel',256,79);ctx.fillText('Adriano',256,141);const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;const sign=new T.Mesh(new T.PlaneGeometry(28*hotelWidthScale,hotelElevation(23.25)-hotelElevation(12.75)),new T.MeshStandardMaterial({map:texture,transparent:true,depthWrite:false,roughness:.85}));sign.position.set(32*hotelWidthScale,hotelElevation(18),191.16);this.root.add(sign);
+   const canvas=document.createElement('canvas');canvas.width=512;canvas.height=192;const ctx=canvas.getContext('2d')!;ctx.clearRect(0,0,512,192);ctx.fillStyle='#594732';ctx.font='italic 58px Georgia';ctx.textAlign='center';ctx.fillText('Hotel',256,79);ctx.fillText('Adriano',256,141);const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;const sign=new T.Mesh(new T.PlaneGeometry(15*hotelWidthScale,hotelElevation(16)-hotelElevation(12)),new T.MeshStandardMaterial({map:texture,transparent:true,depthWrite:false,roughness:.85}));sign.position.set(45*hotelWidthScale,hotelElevation(13.9),191.16);this.root.add(sign);
   }
   this.root.updateMatrixWorld(true);
   this.windowSpill=new HotelLightVolume(lamps,this.root.matrixWorld);
@@ -468,7 +685,7 @@ export class GardenHotel{
    new T.Vector3(x-w/2,hotelElevation(y-h/2),z-l/2),
    new T.Vector3(x+w/2,hotelElevation(y+h/2),z+l/2),
   ).applyMatrix4(this.root.matrixWorld));
-  for(let z=-187;z<190;z+=6){let min=125,max=-125;for(let x=-125;x<=125;x++)if(insideHotel(x*hotelWidthScale,z)){min=Math.min(min,x);max=Math.max(max,x);}if(max>min)bounds((min+max)/2*hotelWidthScale,10,z,(max-min)*hotelWidthScale,34,6);}bounds(0,67,104,122*hotelArchitectureWidth,80,92);bounds(12*hotelArchitectureWidth,59,42,98*hotelArchitectureWidth,64,56);bounds(0,85,119,15*hotelArchitectureWidth,118,15);bounds(129*hotelWidthScale,16,156,6*hotelWidthScale,23,78);bounds(46*hotelWidthScale,31,-49,22*hotelWidthScale,8,30);bounds(-128*hotelWidthScale,14.95,198,.6*hotelWidthScale,18,.6);
+  for(let z=-187;z<190;z+=6){let min=125,max=-125;for(let x=-125;x<=125;x++)if(insideHotel(x*hotelWidthScale,z)){min=Math.min(min,x);max=Math.max(max,x);}if(max>min)bounds((min+max)/2*hotelWidthScale,10,z,(max-min)*hotelWidthScale,34,6);}bounds(0,67,104,122*hotelArchitectureWidth,80,92);bounds(12*hotelArchitectureWidth,59,42,98*hotelArchitectureWidth,64,56);bounds(0,87.25,119,16*hotelArchitectureWidth,120.5,16);bounds(111*hotelWidthScale,39.5,103,27*hotelWidthScale,25,32);bounds(129*hotelWidthScale,16,156,6*hotelWidthScale,23,78);bounds(46*hotelWidthScale,31,-49,22*hotelWidthScale,8,30);bounds(-128*hotelWidthScale,14.95,198,.6*hotelWidthScale,18,.6);
  }
  setNightness(n:number,dt=0,hour=12,humidity=.25){const busy=hour>=18&&hour<23;this.nightBoats.visible=busy||n>.15;this.nightBoats.children.forEach((boat,index)=>{boat.visible=busy||index<3;});this.beacon.update(dt,n,humidity);const dusk=T.MathUtils.smoothstep(n,.15,.8);this.windowSpill.dusk.value=dusk;this.windows.emissiveIntensity=dusk*1.03;this.lanterns.emissiveIntensity=dusk*2.65;this.lightPools.opacity=dusk*.51;}
 }

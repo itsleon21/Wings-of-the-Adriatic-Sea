@@ -1,3 +1,6 @@
+import {shelfGLSL} from '../rendering/ShelfLookup.ts';
+import {useSecondarySkins} from '../rendering/AirframeLOD.ts';
+import {regionGLSL} from '../rendering/WaterRegions.ts';
 import {LocalWaves,localWavesGLSL} from './LocalWaves.ts';
 import {marineSkyGLSL,cloudAttenuationGLSL} from '../rendering/MarineLight.ts';
 import {WakeField,wakeFieldGLSL} from './WakeField.ts';
@@ -19,10 +22,20 @@ import {coastAtlas,bakeShore,shoreDomains,shoreResolution} from './CoastalAtlas.
 
 const pine=islands.find(d=>d.id==='pine')!;
 export const shoreGLSL=`uniform sampler2D shoreMap;uniform vec4 islands[${islands.length}];
- float seaBed(vec2 p){float bed=-20.;for(int i=0;i<${islands.length};i++){
- vec2 uv=(p-islands[i].xy)/(islands[i].zw*2.4)+.5;
- if(uv.x>0.&&uv.x<1.&&uv.y>0.&&uv.y<1.)bed=max(bed,texture2D(shoreMap,vec2((float(i)+clamp(uv.x,.002,.998))/${islands.length.toFixed(1)},clamp(uv.y,.002,.998))).r*40.-20.);
- }return bed;}`;
+ ${shelfGLSL}
+ float chartDepth(vec2 uv,int i){
+  if(any(lessThanEqual(uv,vec2(0.)))||any(greaterThanEqual(uv,vec2(1.))))return -20.;
+  return textureLod(shoreMap,vec2((float(i)+clamp(uv.x,.002,.998))/${islands.length.toFixed(1)},clamp(uv.y,.002,.998)),0.).r*40.-20.;
+ }
+ vec2 chartUV(vec2 p,int i){return (p-islands[i].xy)/(islands[i].zw*2.4)+.5;}
+ float seaBed(vec2 p){int i=shelfAt(p);return chartDepth(chartUV(p,i),i);}`;
+// Short run-up on the shallow strip only. Both stages use the same phase
+// so the foam lip follows the moving edge instead of painting a fixed line.
+const swashGLSL=`
+ float swashPhase(vec2 p,float depth,float t){
+  return depth*1.09+t*.93+1.23*sin(dot(p,vec2(.084,.037))-.27*t)
+    +.69*sin(dot(p,vec2(-.053,.133))+.41*t);
+ }`;
 /** Height-derived shallows and a low-resolution HDR planar reflection share the world geometry. */
 export class Ocean {
  readonly mesh:Reflector;
@@ -63,23 +76,47 @@ export class Ocean {
    townPier:{value:new T.Vector4()},townPierLength:{value:0},
    residualSea:{value:Array.from({length:3},()=>new T.Vector4(0,0,1,0))},front:{value:Array.from({length:3},()=>new T.Vector4(0,0,1,-1))},storm:{value:new T.Vector4(.25,0,3800,16000)},beacon:{value:new T.Vector4()},harborLights:{value:Array.from({length:4},()=>new T.Vector4())},jettyLights:{value:[new T.Vector4(),new T.Vector4()]},beaconDirection:{value:new T.Vector3(0,-.17,-.98)},dayGain:{value:1},sunStrength:{value:1},time:{value:0},windTravel:{value:0},foamHistory:{value:this.breakerFoam.texture},noiseMap:{value:this.noiseMap},shoreMap:{value:this.shoreMap},
    islands:{value:shoreDomains.map(({island,rx,rz})=>new T.Vector4(island.x,island.z,rx,rz))},
-   sun:{value:new T.Vector3(-.52,.64,.56).normalize()},moon:{value:new T.Vector3(1,0,0)},moonlight:{value:0},sunColor:{value:new T.Color(0xffefd9)},fogColor:{value:new T.Color(0x86aebc)},reflectionEnabled:{value:1},
+   sun:{value:new T.Vector3(-.52,.64,.56).normalize()},moon:{value:new T.Vector3(1,0,0)},moonlight:{value:0},sunColor:{value:new T.Color(0xffefd9)},fogColor:{value:new T.Color(0x86aebc)},waterScreen:{value:0},reflectionEnabled:{value:1},
   }]),vertexShader:`
    #include <common>
    #include <logdepthbuf_pars_vertex>
    varying vec3 vWorld;varying vec4 vMirror;varying vec4 vWave;varying float vAir;uniform mat4 textureMatrix;uniform float time;uniform vec4 front[3];uniform vec4 storm;
    ${shoreGLSL}
+   ${swashGLSL}
    ${oceanWaveGLSL}
    ${displacementGLSL}
    ${localWavesGLSL}
    void main(){
     vec4 worldPosition=modelMatrix*vec4(position,1.);
-    float fade=smoothstep(1.,7.,-seaBed(worldPosition.xz))*(1.-smoothstep(1000.,2800.,distance(cameraPosition.xz,worldPosition.xz)));
+    float sounding=-seaBed(worldPosition.xz);
+    float fade=smoothstep(1.,7.,sounding)*(1.-smoothstep(1000.,2800.,distance(cameraPosition.xz,worldPosition.xz)));
     vWave=displacedWater(worldPosition.xz,time,storm.x);
     vec4 localFlow=localSurface(worldPosition.xz);
     vWave.xyz+=localFlow.xyz;
     vAir=localFlow.w*fade;
-    worldPosition.y+=vWave.x*fade;vWorld=worldPosition.xyz;
+    worldPosition.y+=vWave.x*fade;
+    // Shoaling crests lean towards shore and collapse before the swash.
+    // Limit the horizontal excursion to a fraction of the near-field grid.
+    if(sounding>.5&&sounding<7.&&distance(cameraPosition,worldPosition.xyz)<330.){
+     vec2 q=worldPosition.xz;
+     vec2 grad=vec2(seaBed(q+vec2(1.,0.))-seaBed(q-vec2(1.,0.)),
+                    seaBed(q+vec2(0.,1.))-seaBed(q-vec2(0.,1.)));
+     float phase=swashPhase(q,sounding,time);
+     float bank=smoothstep(.5,1.8,sounding)*(1.-smoothstep(3.,7.,sounding));
+     bank*=vWave.w*(1.-smoothstep(140.,330.,distance(cameraPosition,worldPosition.xyz)));
+     float lip=smoothstep(.04,.99,sin(phase));
+     float lift=bank*(.096+.24*storm.x);
+     worldPosition.y+=lift*(lip*lip-.19);
+     worldPosition.xz+=grad*inversesqrt(.001+dot(grad,grad))*lift*.68*lip;
+     vAir+=bank*lip*lip*smoothstep(-.05,.63,-cos(phase))*.56;
+    }
+    if(abs(sounding)<2.4){
+     float runup=sin(swashPhase(worldPosition.xz,sounding,time));
+     float range=1.-smoothstep(120.,460.,distance(cameraPosition,worldPosition.xyz));
+     worldPosition.y+=range*(1.-smoothstep(.38,2.4,abs(sounding)))*vWave.w*
+       (.11+.17*storm.x)*(.43+runup+.28*runup*runup);
+    }
+    vWorld=worldPosition.xyz;
     vMirror=textureMatrix*vec4(position,1.);
     vec4 mvPosition=viewMatrix*worldPosition;
      gl_Position=projectionMatrix*mvPosition;
@@ -96,7 +133,9 @@ export class Ocean {
    uniform vec4 boatContact;
    uniform float townPierLength;
    ${shoreGLSL}
-   uniform vec3 sun;uniform vec3 moon;uniform vec3 sunColor;uniform vec3 fogColor;uniform float reflectionEnabled;
+   ${swashGLSL}
+   ${regionGLSL}
+   uniform vec3 sun;uniform vec3 moon;uniform vec3 sunColor;uniform vec3 fogColor;uniform float waterScreen;uniform float reflectionEnabled;
    // Bilinear, mip-filtered noise uses the same continuous field at every altitude.
    float valueNoise(vec2 p){return textureLod(noiseMap,(p+.5)/128.,0.).r;}
    float noise(vec2 p,float footprint){
@@ -116,7 +155,14 @@ export class Ocean {
     // A footprint closer to area than maximum axis preserves slender streaks
     // seen at a glancing angle. Limit anisotropy at the distant horizon.
     float pixelWidth=max(.52*footprint,sqrt(abs(dpdx.x*dpdy.y-dpdy.x*dpdx.y)));
-    float bed=seaBed(p),depth=max(0.,-bed);
+    int shelf=shelfAt(p);vec2 shelfUV=chartUV(p,shelf);
+    vec4 region=waterRegion(p,shelf);
+    float bed=chartDepth(shelfUV,shelf),depth=max(0.,-bed);
+    // Convert screen-space bathymetry derivatives to a shore-facing world vector.
+    float detJ=dpdx.x*dpdy.y-dpdx.y*dpdy.x;
+    vec2 shoreSlope=vec2(dpdy.y,-dpdy.x)*dFdx(bed)+vec2(-dpdx.y,dpdx.x)*dFdy(bed);
+    shoreSlope*=sign(detJ)/max(1.e-7,abs(detJ));
+    vec2 inland=shoreSlope*inversesqrt(.0002+dot(shoreSlope,shoreSlope));
     float shoreAA=max(.04,fwidth(bed)*1.5);
 
     vec2 coralCenter=islands[${islands.findIndex(d=>d.id==='coral')}].xy;
@@ -167,7 +213,16 @@ export class Ocean {
     // wave bands on steep downward views. Keep the contact field intact.
     float overhead=smoothstep(80.,315.,cameraPosition.y)*smoothstep(.38,.92,view.y);
     vec2 meander=vec2(noise(p*.008+31.),noise(p*.006-17.))-.5;
-    vec2 field=p-orbital+overhead*(meander*14.+gust*3.);
+    // Slow pressure groups travel with the wind. They rotate the short-wave
+    // slopes without translating the hull contact or changing the mean sea level.
+    vec2 eddy=vec2(n3-.5,meander.x)+gust.yx*.4;
+    float packet=smoothstep(.14,.83,n3+.46*gust.y+.37*eddy.x);
+    float washPhase=0.,backwash=0.;
+    if(depth<9.){
+     washPhase=swashPhase(p,-bed,time);
+     backwash=(1.-smoothstep(.7,6.7,depth))*smoothstep(.04,.83,-cos(washPhase));
+    }
+    vec2 field=p-orbital-eddy*.85+inland*backwash*.53+smoothstep(40.,250.,distanceToCamera)*(meander*8.+gust*1.6);
     mat2 chopAxis=mat2(.78,-.62578,.62578,.78);
     vec4 longW=pixelWidth<14.?shortWaves(swellAxis*(p+overhead*meander*23.)/swellScale,swellSpeed,pixelWidth/swellScale):vec4(0.);
     vec4 chop=pixelWidth<3.8?shortWaves(field/16.,1.,pixelWidth/16.):vec4(0.);
@@ -175,42 +230,43 @@ export class Ocean {
     vec2 ripples=chop.xy*4.1,fine=fineW.xy*4.1;
     float n2=clamp(.5+chop.z*7.3+fineW.y*.9,0.,1.);
     float shortCrest=clamp(.5+4.8*chop.z+4.*longW.z,0.,1.);
-    vec2 capillary=texture2D(noiseMap,(field-windDrift*.26)/2.75).gb*2.-1.;
+    vec2 capillary=(texture2D(noiseMap,(field-windDrift*.26)/2.75).gb*2.-1.)
+                     *(1.-smoothstep(.034,.23,footprint));
     float waveEnergy=(.54+.78*storm.x)*mix(.77,1.28,fetchMask)*mix(1.,.52,sheltered)*mix(.52,1.,waveFade);
     vec2 longGradient=transpose(swellAxis)*longW.xy*(16./swellScale)*swellAmplitude(storm.x,exposure);
     vec2 shortSlope=.68*chop.xy+.43*transpose(chopAxis)*fineW.xy;
     shortSlope+=capillary*(.076+.112*roughWater);
+    float yaw=.54*eddy.y+.29*gust.x;
+    shortSlope=mat2(1.,yaw,-yaw,1.)*shortSlope*mix(.73,1.24,packet);
+    shortSlope+=inland*(.055*sin(washPhase)*backwash);
     float crestGain=clamp(1.+swellRelief*.29+.86*longW.z,.74,1.36);
     vec2 slope=(wave.yz+longGradient)*waveFade+shortSlope*waveEnergy*crestGain*(1.+.34*seaState);
     // No projected sine streaks. Two rotated, incommensurate fetch lengths
     // and different clocks prevent a single wave train from dominating the bay.
-    vec2 swellPoint=p+vec2(bend.y,-bend.x)*93.+gust*4.+overhead*meander*33.;
-    mat2 outer=mat2(.307,.95171,-.95171,.307);
-    vec4 crossSea=offshore>.001?shortWaves(chopAxis*swellPoint/162.3,.313985,pixelWidth/162.3):vec4(0.);
-    vec4 broad=offshore>.001?shortWaves(outer*(p+bend*123.-gust*2.1+overhead*vec2(meander.y,-meander.x)*38.)/353.9,.212624,pixelWidth/353.9):vec4(0.);
+    // World anchored wave groups. Warp the phase slowly, irrespective of
+    // camera tilt. The two spectra already encode different directions.
+    vec2 swellPoint=p+vec2(bend.y,-bend.x)*73.+meander*5.;
+    vec3 crossSea=offshore>.001?offshoreBand(swellPoint,footprint,197.,15.,64.):vec3(0.);
+    vec3 broad=offshore>.001?offshoreBand(p+bend*107.,footprint,487.,28.,96.):vec3(0.);
     float windPatch=smoothstep(.16,.84,current+.22*bend.x+.34*(n3-.5));
     float farField=smoothstep(.28,3.7,pixelWidth);
     // Ease out subpixel facets and sharp glints during low passes.
     float unresolved=smoothstep(24.,125.,cameraPosition.y)*smoothstep(.045,.22,pixelWidth);
     slope*=1.-.31*unresolved;
     roughWater=mix(roughWater,max(.61,roughWater),unresolved*.62);
-    vec2 remote=transpose(chopAxis)*crossSea.xy*(.58-.22*windPatch)
-               +transpose(outer)*broad.xy*(.22+.32*windPatch);
-    float windEnergy=(.69+.77*storm.x)*mix(1.,.52,sheltered);
+    float lead=smoothstep(.21,.84,windPatch+.34*meander.x);
+    float windEnergy=(.66+.73*storm.x+.24*seaState)*mix(1.,.46,sheltered);
+    float crossGain=mix(.51,.14,lead)*(1.-smoothstep(2.,12.,footprint));
+    float broadGain=mix(.19,.48,lead)*(1.+.48*region.w);
+    vec2 remote=crossSea.xy*crossGain+broad.xy*broadGain;
     slope*=(1.-.83*farField)*(1.-.56*overhead);
-    // Let one train lead in each wind patch instead of summing
-    // equally bright perpendicular ridges across the entire sea.
-    float lead=smoothstep(.31,.69,windPatch+.42*meander.x);
-    remote=mix(remote,transpose(chopAxis)*crossSea.xy*mix(.44,.065,lead)
-                     +transpose(outer)*broad.xy*mix(.065,.38,lead),overhead);
-    slope+=remote*windEnergy*(.95*offshore);
-    // Preserve the broad moving facets while integrating unresolved sparkle.
-    float seaRoll=clamp(10.*(crossSea.z+.72*broad.z),-1.,1.)*windEnergy;
-    seaRoll=mix(seaRoll,clamp(4.2*mix(crossSea.z,broad.z,lead),-1.,1.)*windEnergy,overhead);
+    slope+=remote*windEnergy*offshore;
+    float seaRoll=clamp(14.*(crossSea.z*crossGain+broad.z*broadGain),-1.,1.)*windEnergy;
+    seaRoll*=1.-.72*overhead;
     swellRelief=mix(swellRelief,seaRoll,.75*offshore);
     slope*=mix(1.,.49,aerialView)*(1.-.88*smoothstep(2.5,23.,pixelWidth));
     vec2 wake=disturbWater(p,ripples.yx+fine*.56,pixelWidth,slope);
-    roughWater*=1.-.61*wake.x;
+    roughWater=clamp(roughWater*(.78+.42*packet)*(1.-.61*wake.x)+.13*backwash,0.,1.);
     slope+=bowCompression(p,ripples.x+fine.y);
     if(surfaceRain>.001&&pixelWidth<.07){
      vec2 drops=rainImpact(p*1.49)+transpose(chopAxis)*rainImpact(chopAxis*p*2.29);
@@ -235,7 +291,8 @@ export class Ocean {
     deep=mix(deep,vec3(.018,.059,.073),surfaceRain*.61);
     // Fine sediments add a diffuse green return through deeper harbour water.
     deep=mix(deep,vec3(.028,.151,.188)*(.84+.32*current),.67*littoral*dayGain);
-    vec3 body=submergedLight(deep,view,normal,depth,lagoon,seabedTexture,
+    deep*=vec3(1.+region.x*.36,1.+region.y*.31,1.-region.y*.32-region.x*.2);
+    vec3 body=submergedLight(deep,view,normal,depth,lagoon,region,seabedTexture,
                               directVisibility*sunlight,pixelWidth,distanceToCamera);
     // Refract the apparent bottom toward the eye and break up sand with limestone and weed.
     if(depth<12.&&distanceToCamera<380.){
@@ -292,26 +349,44 @@ export class Ocean {
     // without superimposing a second mirror on the hull contact patch.
     float waterView=dayGain*(1.-horizon);
     reflection=filterSkyRadiance(reflection,body,littoral,waterView);
-    visibility*=1.-waterView*(.10+.22*littoral);
+    visibility*=1.-waterView*(.10+(.26+.13*roughWater)*littoral);
     // Windward faces catch skylight while the lee faces lose it.
     // Conserve the mean brightness instead of whitening the entire bay.
     float relief=clamp(1.65*(noV-view.y),-.145,.145);
     body*=1.+relief*littoral*waterView*(1.-aerialView);
+    // The bright sky near grazing incidence forms a broken satin highlight
+    // even when the solar disc is outside the reflection cone.
+    float skySheen=(1.-noV)*(1.-noV)*(1.-noV)*smoothstep(.005,.22,reflected.y);
+    float skylit=dayGain*(1.-.72*cloudShadow)*(1.-occlusion)*(1.-.87*pineShade);
+    float satin=skySheen*skylit*(1.-.67*roughWater)*(1.-horizon)*(1.-.63*littoral);
     vec3 color=mix(body,reflection,fresnel*visibility);
+    color+=skyReflection*satin*.36;
     float glint=sunGlint(normal,view,noV,roughWater,pixelWidth);
+    // Retain bright glints on resolved facets and integrate the microfacet
+    // shoulder into a wider, low-energy track at glancing angles.
+    float resolvedSun=1.-smoothstep(.04,.89,pixelWidth);
+    float specAngle=clamp(dot(reflected,sun),0.,1.);
+    float lobe=1./(1.+(1.-specAngle)*mix(27.,6.,roughWater));
+    float shoulder=lobe*lobe*lobe;
+    glint=glint*(1.+.63*resolvedSun)+shoulder*(.047+.085*skySheen)*(1.-.62*roughWater);
     float solarPath=mix(1.,smoothstep(.925,.996,dot(normalize(vec3(view.x,.0001,view.z)),normalize(vec3(-sun.x,.0001,-sun.z)))),lowSun*.70);
-    color+=mix(sunColor,sunsetTint,golden)*glint*directVisibility*sunStrength*solarEnergy*.66*(1.-.48*littoral)*solarPath*(1.-.87*smoothstep(800.,6500.,distanceToCamera));
-    float marineGlow=lowSun*pow(max(dot(view,-sun),0.),8.)*(1.-exp(-distanceToCamera/5000.))*.12;
+    color+=mix(sunColor,sunsetTint,golden)*glint*directVisibility*sunStrength*.72*(1.-.48*littoral)*solarPath*(1.-.87*smoothstep(800.,6500.,distanceToCamera));
+    float marineGlow=lowSun*sunStrength*pow(max(dot(view,-sun),0.),8.)*(1.-exp(-distanceToCamera/5000.))*.12;
     color=mix(color,sunColor*.42,marineGlow);
+    if(nightWater>0.){
     vec2 reflectedAzimuth=reflected.xz*inversesqrt(max(.00001,dot(reflected.xz,reflected.xz)));
     vec2 moonAzimuth=moon.xz*inversesqrt(max(.00001,dot(moon.xz,moon.xz)));
     float moonTrack=smoothstep(.9986,.99998,dot(reflectedAzimuth,moonAzimuth));
     float moonGlints=pow(max(0.,dot(reflected,moon)),156.)*moonTrack*smoothstep(-.002,.012,moon.y);
-    color+=vec3(.093,.129,.16)*moonGlints*moonlight*nightWater*(1.-surfaceRain);
+    color+=vec3(.093,.129,.16)*moonGlints*moonlight*nightWater*(1.-occlusion)*(1.-.61*cloudShadow);
     color+=vec3(.0018,.0048,.008)*nightWater*nearWater*(.78+.22*noL);
     color+=vec3(.003,.006,.011)*nightWater*nearWater*(crest+.58*moonlight*max(dot(normal,moon),0.));
+    }
     float overturn=smoothstep(.18,.56,swellRelief+.45*(shortCrest-.5));
-    float whitecaps=smoothstep(.085,.239,length(slope))*overturn*(.13+.87*smoothstep(.22,.84,storm.x+.34*seaState));
+    float steep=length(slope)+.053*max(0.,swellRelief);
+    float tornLip=smoothstep(.29,.78,.54*n2+.32*packet+.24*shortCrest+.28*eddy.y);
+    float breakerLoad=storm.x+.34*seaState+.24*packet+.22*region.w;
+    float whitecaps=smoothstep(.079,.205,steep)*overturn*tornLip*(.19+.81*smoothstep(.24,.79,breakerLoad));
     whitecaps*=smoothstep(.27,.68,n2+.16*chop.x)*waveFade;
     color=mix(color,vec3(.56,.68,.72)*(.10+.90*dayGain),whitecaps*.66*(1.-.86*sheltered)*nearWater);
 
@@ -320,39 +395,46 @@ export class Ocean {
     float foam=0.,shoreNoise=.5;
     if(depth<9.){
      shoreNoise=noise(p*.052+vec2(.1*time,0.),footprint*.052);
-     float shoreZone=smoothstep(.10,.85,depth)*(1.-smoothstep(2.4,6.7,depth));
+     float shoreZone=(1.+region.w)*smoothstep(.10,.85,depth)*(1.-smoothstep(2.4,6.7,depth));
      float patches=smoothstep(.22,.72,.43*seabedTexture+.41*shoreNoise+.16*n2);
-     float breakerPhase=depth*.78+time*.72+noise(p*.018,footprint*.018)*7.2;
+     float breakerPhase=washPhase+1.24*swellRelief+.58*shortCrest+.88*eddy.x;
      float phaseWidth=max(.035,shoreAA*.52+pixelWidth*.11);
      float crestFoam=smoothstep(.72-phaseWidth,.94+phaseWidth,sin(breakerPhase));
      float brokenEdge=smoothstep(.27,.68,shoreNoise+noise(p*.21-vec2(time*.08),footprint*.21)*.24);
      float surfDetail=1.-smoothstep(.4,1.8,phaseWidth);
-     float breaking=shoreZone*(crestFoam+.46*crest*smoothstep(.14,.53,shoreNoise))*brokenEdge*surfDetail*patches*smoothstep(.25,.61,seabedTexture+.18*n3);
+     float breaking=shoreZone*(crestFoam+.46*crest*smoothstep(.14,.53,shoreNoise))
+      *mix(.24,1.,brokenEdge)*surfDetail*mix(.34,1.,patches)*smoothstep(.18,.55,seabedTexture+.18*n3);
      float wash=(1.-smoothstep(.2-shoreAA,2.8+shoreAA,abs(bed+.4)))*(.20+.42*shoreNoise);
      wash*=.62+.38*sin(time*1.25+noise(p*.012,footprint*.012)*5.);
      wash*=smoothstep(.27,.65,seabedTexture);
      float pineVicinity=(1.-smoothstep(.86,1.04,length((pineUV-.5)*2.)));
      float harbourWash=mix(1.,.24,smoothstep(.25,.79,sheltered)*pineVicinity);
-     foam=clamp((wash*(1.-.42*sheltered)+breaking*mix(.72,.94,lagoon)*(1.-.75*sheltered))*harbourWash,0.,.86);
+     foam=clamp((wash*(1.-.42*sheltered)+breaking*mix(.87,1.12,lagoon)*(1.-.75*sheltered))*harbourWash,0.,.86);
     }
     if(depth<9.&&distanceToCamera<850.){
      float history=0.;
-     for(int i=0;i<${islands.length};i++){
-      vec2 uv=(p-islands[i].xy)/(islands[i].zw*2.4)+.5;
-      if(all(greaterThan(uv,vec2(.006)))&&all(lessThan(uv,vec2(.994))))
-       history=max(history,texture2D(foamHistory,vec2((float(i)+uv.x)/${islands.length.toFixed(1)},uv.y)).r);
-     }
-     float lace=smoothstep(.26,.71,valueNoise(p*.48-windDrift*.045)+.22*n2);
+     if(all(greaterThan(shelfUV,vec2(.006)))&&all(lessThan(shelfUV,vec2(.994))))
+      history=textureLod(foamHistory,vec2((float(shelf)+shelfUV.x)/${islands.length.toFixed(1)},shelfUV.y),0.).r;
+     vec2 drift=p+inland*(.82*backwash+.62*sin(washPhase))+.55*eddy;
+     float lace=smoothstep(.26,.71,noise(drift*.48-windDrift*.045,footprint*.48)+.22*n2);
+     float streak=noise(vec2(dot(inland,drift-p)*.35+depth*.42,p.x*.54+p.y*.32)+eddy,footprint*.58);
+     float retreat=history*backwash*smoothstep(.29,.71,streak+.17*lace);
+     foam=max(foam,retreat*.72*(1.-smoothstep(130.,460.,distanceToCamera)));
      // Narrow, frayed swash line advancing along the local depth contour.
-     float runup=.49+.35*sin(time*1.23+shoreNoise*2.6)+.14*(shortCrest-.5);
+     float runup=.37-.26*sin(washPhase)+.23*(shortCrest-.5)+.12*packet-vWorld.y;
      float lip=abs(bed+runup+.21*(lace-.5)+.14*ripples.x);
-     float swash=1.-smoothstep(.07,.34+min(.32,shoreAA),lip);
+     // Streaks follow the outgoing flow. Break long white edges into
+     // short tongues, preserving distant coverage as the foam goes subpixel.
+     float tongues=noise(drift*.145+eddy*.22-windDrift*.017,footprint*.145);
+     float gaps=smoothstep(.31,.65,tongues*.71+.18*streak+.11*shoreNoise);
+     float breakup=mix(.19+.81*gaps,1.,smoothstep(80.,370.,distanceToCamera));
+     float swash=1.-smoothstep(.034,.19+.18*gaps+min(.32,shoreAA),lip);
      float froth=smoothstep(.23,.79,.42*lace+.39*n2+.35*shoreNoise+.13*fine.x);
-     foam=max(foam,swash*(.23+.77*froth)*(1.-.74*sheltered)*(1.-smoothstep(210.,670.,distanceToCamera)));
-     foam=max(foam,history*(.27+.67*lace)*(1.-.67*sheltered)*(1.-smoothstep(450.,850.,distanceToCamera)));
+     foam=max(foam,swash*breakup*(.15+.85*froth)*(1.-.74*sheltered)*(1.-smoothstep(210.,670.,distanceToCamera)));
+     foam=max(foam,history*(.4+.6*breakup)*(.18+.74*lace)*(1.-.67*sheltered)*(1.-smoothstep(450.,850.,distanceToCamera)));
     }
     // Short broken foam patches collect down-current of the windmill town piles.
-    if(distanceToCamera<260.&&townPierLength>0.){
+    if(distanceToCamera<260.&&townPierLength>0.&&distance(p,townPier.xy)<townPierLength+20.){
      vec2 offset=p-townPier.xy;
      float along=dot(offset,townPier.zw);
      float across=abs(dot(offset,vec2(townPier.w,-townPier.z)))-2.6;
@@ -402,8 +484,10 @@ export class Ocean {
       color=mix(color,foamLight,lip*froth*(.063+.41*boatContact.w));
      }
     }
+    if(beacon.w>0.){
     vec3 toWater=vWorld-beacon.xyz;float beaconDistance=max(1.,length(toWater));vec3 oppositeBeam=vec3(-beaconDirection.x,beaconDirection.y,-beaconDirection.z);float beamAngle=max(dot(toWater/beaconDistance,beaconDirection),dot(toWater/beaconDistance,oppositeBeam));float beamPool=smoothstep(.996,.9988,beamAngle)*(1.-smoothstep(1100.,1400.,beaconDistance));
     color+=vec3(1.,.77,.38)*beacon.w*(beamPool+smoothstep(.975,.998,beamAngle)*.18)*min(.18,85000./(beaconDistance*beaconDistance));
+    }
     if(nightWater>.01){
      float rippledLamp=mix(.18,1.55,smoothstep(.28,.75,n2*.72+shortCrest*.28));
      for(int i=0;i<4;i++){
@@ -424,12 +508,17 @@ export class Ocean {
        (direct*.08+reflection*.21)*(72./max(72.,distanceSq));
      }
     }
-    color*=1.-cloudShadow*dayGain*(.32+.13*lowSun)*mix(1.,.62,aerialView);
+    color*=1.-cloudShadow*sunStrength*(.32+.13*lowSun)*mix(1.,.62,aerialView);
     color*=1.-surfaceRain*.12;
     float distanceHaze=smoothstep(storm.z*mix(.45,1.,dayGain),storm.w*mix(.55,1.,dayGain),distanceToCamera);
     float grazingHaze=(1.-smoothstep(.025,.115,view.y))*smoothstep(1800.,6500.,distanceToCamera);
     color=mix(color,fogColor,max(distanceHaze,grazingHaze*surfaceRain*aerialView));
-    gl_FragColor=vec4(color,1.);
+    float tag=1.;
+    if(waterScreen>.5&&reflectionEnabled>.5&&foam<.21&&distanceToCamera<125.){
+     vec2 slopeCode=clamp(floor(normal.xz/max(.4,normal.y)/.009+16.5),0.,31.);
+     tag=2.+dot(slopeCode,vec2(1.,32.))/512.;
+    }
+    gl_FragColor=vec4(color,tag);
     #include <logdepthbuf_fragment>
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -494,6 +583,7 @@ export class Ocean {
    if(this.reflectedBoat?.visible&&this.material.uniforms.hullSize.value.w<=0)hidden.push(this.reflectedBoat);
    for(const root of hidden)root.visible=false;
    const proxies=new Map<T.Mesh,T.BufferGeometry>();
+   if(this.reflectedBoat?.visible)useSecondarySkins(this.reflectedBoat,proxies);
    for(const object of this.reflectedBlocks){
     if(!object.visible||object.geometry===object.userData.secondaryGeometry)continue;
     if(!object.boundingSphere||object.boundingSphere.distanceToPoint(camera.position)<100)continue;
@@ -562,6 +652,10 @@ export class Ocean {
  registerGrove(close:T.Group,distant:T.Group){this.reflectedGroves.push({close,distant,swapped:false});}
  registerSettlement(root:T.Object3D){root.traverse(o=>{if(o instanceof T.InstancedMesh&&o.userData.secondaryGeometry)this.reflectedBlocks.push(o);});}
  get pineDawnUniforms(){const {pineHorizon,pineDomain}=this.material.uniforms;return {pineHorizon,pineDomain};}
+ get sprayLighting(){
+  const u=this.material.uniforms;
+  return {spraySun:u.sun,sprayGain:u.sunStrength,sprayTint:u.sunColor};
+ }
  get foamNoise(){return this.noiseMap;}
  get wakeUniforms(){const {shoreMap,islands,dayGain}=this.material.uniforms;return {...this.waveUniforms,shoreMap,islands,dayGain};}
  get waveUniforms(){return{time:this.material.uniforms.time,storm:this.material.uniforms.storm,waveAtlas:this.spectrum.uniform};}
@@ -611,6 +705,7 @@ export class Ocean {
   }
  }
  setWeather(wind:number,rain:number,sun:number,near:number,far:number){this.material.uniforms.storm.value.set(wind,rain,near,far);this.material.uniforms.sunStrength.value=sun/3.1;}
+ setScreenLight(enabled:boolean,width:number){this.mesh.getRenderTarget().setSize(width,Math.round(width*2/3));this.material.uniforms.waterScreen.value=enabled?1:0;}
  setQuality(low:boolean){this.reflections=!low;this.material.uniforms.reflectionEnabled.value=low?0:1;}
  setBeacon(position:T.Vector3,direction:T.Vector3,strength:number){this.material.uniforms.beacon.value.set(position.x,position.y,position.z,strength);this.material.uniforms.beaconDirection.value.copy(direction);}
  setLighting(sun:T.Vector3,color:T.Color,fog:T.Color,_focus:T.Vector3,day=1,moon?:readonly [number,number,number],solar?:readonly [number,number,number],moonlight=1){this.material.uniforms.dayGain.value=day;this.material.uniforms.moonlight.value=moonlight;const solarVector=this.material.uniforms.sun.value;if(solar)solarVector.fromArray(solar).normalize();else solarVector.copy(sun);

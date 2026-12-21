@@ -1,3 +1,4 @@
+import {AirframeLOD,lodReady} from '../rendering/AirframeLOD.ts';
 import {fleetFittings} from '../rendering/FleetFittings.ts';
 import {dressRedwing,RedwingFilm,fitTailLight} from '../rendering/RedwingFinish.ts';
 import {mc72Preview} from './MC72Preview.ts';
@@ -32,7 +33,7 @@ function hubFasteners(id:AircraftId,pivot:T.Object3D){
 
 function disposeTree(root:T.Object3D) {
   const geometries=new Set<T.BufferGeometry>(),materials=new Set<T.Material>(),textures=new Set<T.Texture>();
-  root.traverse(object=>{if(object instanceof T.Mesh){geometries.add(object.geometry);for(const m of Array.isArray(object.material)?object.material:[object.material])materials.add(m);}});
+  root.traverse(object=>{if(object instanceof T.Mesh){if(object instanceof T.InstancedMesh)object.dispose();geometries.add(object.geometry);for(const m of Array.isArray(object.material)?object.material:[object.material])materials.add(m);}});
   for(const material of materials){for(const value of Object.values(material))if(value instanceof T.Texture)textures.add(value);material.dispose();}
   for(const texture of textures)texture.dispose();for(const geometry of geometries)geometry.dispose();
 }
@@ -45,10 +46,13 @@ export class AircraftModel {
   private request=0;
   private riggingSockets?:T.Object3D;
   private fittedSurfaces?:T.Object3D;
+  private readonly skin=new AirframeLOD();
   private readonly detailOrigin=new T.Vector3();
-  private readonly skySpecular={value:1};
+  readonly motionTag={value:0};
+  private readonly skySpecular={value:1,motion:this.motionTag};
   updateDetail(camera:T.Vector3,fineRigging=true){
     const distanceSquared=camera.distanceToSquared(this.root.getWorldPosition(this.detailOrigin));
+    this.skin.update(distanceSquared,fineRigging);
     if(this.riggingSockets)this.riggingSockets.visible=fineRigging&&distanceSquared<70*70;
     if(this.fittedSurfaces){
       const limit=this.fittedSurfaces.visible?180:150;
@@ -87,11 +91,12 @@ export class AircraftModel {
   async load(renderer?:T.WebGLRenderer,id:AircraftId=this.aircraftId):Promise<boolean>{
     this.film.reset();this.rotor.reset();
     const request=++this.request;this.aircraftId=id;const plane=getAircraft(id);this.isLoading=true;this.assetStatus=`${plane.name} 模型加载中`;
-    disposeTree(this.root);this.root.clear();this.riggingSockets=undefined;this.fittedSurfaces=undefined;this.instruments=undefined;this.ailerons=[];this.elevator=this.rudder=undefined;this.rotors=[];this.frameInterval=1/60;this.root.add(this.fallback());this.cacheNightMaterials();
+    this.skin.clear();disposeTree(this.root);this.root.clear();this.riggingSockets=undefined;this.fittedSurfaces=undefined;this.instruments=undefined;this.ailerons=[];this.elevator=this.rudder=undefined;this.rotors=[];this.frameInterval=1/60;this.root.add(this.fallback());this.cacheNightMaterials();
     try{
+      await lodReady;
       const gltf=await new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/${plane.modelFile}`);
       if(request!==this.request){disposeTree(gltf.scene);return false;}
-      disposeTree(this.root);this.root.clear();this.root.add(gltf.scene);
+      this.skin.clear();disposeTree(this.root);this.root.clear();this.root.add(gltf.scene);
       this.propeller=gltf.scene.getObjectByName('PropellerPivot') as T.Group||new T.Group();this.propellers=[];gltf.scene.traverse(o=>{if(o.name.startsWith('PropellerPivot'))this.propellers.push(o);});
       this.ailerons=['LeftAileron','RightAileron'].map(name=>gltf.scene.getObjectByName(name)).filter((o):o is T.Object3D=>!!o);
       this.elevator=gltf.scene.getObjectByName('Elevator');this.rudder=gltf.scene.getObjectByName('Rudder');
@@ -113,6 +118,7 @@ export class AircraftModel {
         this.rotors.push({disc,blades});
       }
       fleetFittings(gltf.scene,id);
+      this.skin.build(gltf.scene);
       const retainedMaterials=new Set<T.Material>();
       gltf.scene.traverse(object=>{
         if(object instanceof T.Mesh)for(const material of Array.isArray(object.material)?object.material:[object.material])retainedMaterials.add(material);
@@ -190,6 +196,6 @@ export class AircraftModel {
     this.ailerons.forEach((object,i)=>object.rotation.x=(i===0?1:-1)*roll*.25);
     if(this.elevator)this.elevator.rotation.x=-pitch*.25;if(this.rudder)this.rudder.rotation.y=-yaw*.25;
   }
-  updateInstruments(dt:number,airspeed:number,altitude:number,visible=true,throttle=0,climb=0,heat=0,pitch=0,roll=0){if(this.instruments){this.instruments.root.visible=visible;this.instruments.update(dt,airspeed,altitude,this.rotor.angularSpeed*60/(Math.PI*2),throttle,climb,heat,pitch,roll);}}
-  dispose(){this.nightMaterials.clear();this.request++;disposeTree(this.root);this.root.clear();this.isLoading=false;}
+  updateInstruments(dt:number,airspeed:number,altitude:number,visible=true,throttle=0,climb=0,heat=0,pitch=0,roll=0,yaw=0){if(this.instruments){this.instruments.root.visible=visible;this.instruments.update(dt,airspeed,altitude,this.rotor.angularSpeed*60/(Math.PI*2),throttle,climb,heat,pitch,roll,yaw);}}
+  dispose(){this.nightMaterials.clear();this.request++;this.skin.clear();disposeTree(this.root);this.root.clear();this.isLoading=false;}
 }

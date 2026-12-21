@@ -1,5 +1,6 @@
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {inCoralClearing} from './CoralBonfire.ts';
+import {addCanopyDetails} from './FoliageDetail.ts';
 import {foliateCrown} from './PlantGeometry.ts';
 import {roomLight} from './WindowLight.ts';
 import * as T from 'three';
@@ -112,12 +113,13 @@ export function addCoralBiome(root:T.Group,d:IslandDefinition){
   const crown=points[5];
   for(let leaf=0;leaf<9;leaf++){
    const a=leaf/9*Math.PI*2+rng()*.2,length=7+rng()*4,normal=new T.Vector3(-Math.sin(a),0,Math.cos(a));
-   for(let j=0;j<7;j++){
+   for(let j=0;j<14;j++){
     const vertex=(t:number,side:number)=>crown.clone().add(new T.Vector3(Math.cos(a)*length*t,Math.sin(t*Math.PI)*1.5-t*t*2.4,Math.sin(a)*length*t)).addScaledVector(normal,side*Math.sin(t*Math.PI)*.78);
-    const t=j/7,u=(j+1)/7,tip=Math.min(1,u+.12),color=leaf%2?0x537d36:0x6e8f3f;
-    tri(vertex(t,-.17),vertex(t,.17),vertex(u,0),color);
+    const t=j/14,u=(j+1)/14,tip=Math.min(1,u+.055),color=[0x426a36,0x687f37,0x77974b,0x4d7231][(leaf+j+placed)%4];
+    tri(vertex(t,-.17),vertex(t,.17),vertex(u,-.17),color);
+    tri(vertex(u,-.17),vertex(t,.17),vertex(u,.17),color);
     for(const side of[-1,1]){
-     tri(vertex(t,0),vertex(Math.min(.99,u+.07),side*1.4),vertex(u,side*.21),color);
+     tri(vertex(t,0),vertex(Math.min(.99,u+.04),side*(1.09+.28*Math.sin(j*4.8+leaf))),vertex(u,side*.21),color);
      tri(vertex(u,0),vertex(tip,side*.94),vertex(tip,0),side<0?0x60893e:color);
     }
    }
@@ -127,8 +129,10 @@ export function addCoralBiome(root:T.Group,d:IslandDefinition){
  const trunkMesh=new T.Mesh(trunkGeo,new T.MeshStandardMaterial({color:0x897252,roughness:1,flatShading:true}));trunkMesh.name='珊瑚小岛 / curved palm trunks';trunkMesh.castShadow=trunkMesh.receiveShadow=true;root.add(trunkMesh);
  const leafGeo=new T.BufferGeometry();leafGeo.setAttribute('position',new T.Float32BufferAttribute(leaves,3));leafGeo.setAttribute('color',new T.Float32BufferAttribute(colors,3));leafGeo.computeVertexNormals();
  const leafMesh=new T.Mesh(leafGeo,new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.95}));leafMesh.name='珊瑚小岛 / drooping palm fronds';leafMesh.castShadow=leafMesh.receiveShadow=true;root.add(leafMesh);
- const scrub=new T.InstancedMesh(foliateCrown(1,7),new T.MeshStandardMaterial({color:0x79994c,roughness:1,flatShading:true}),235),dummy=new T.Object3D();let n=0;
- for(let i=0;i<4000&&n<scrub.instanceMatrix.count;i++){const x=d.x+(rng()-.5)*d.rx*1.8,z=d.z+(rng()-.5)*d.rz*1.8,h=terrainHeight(d,x,z);if(h<2||inCoralClearing(x,z,3)||inCoralJettyClearance(x,z))continue;dummy.rotation.y=rng()*Math.PI*2;dummy.position.set(x,h+1,z);dummy.scale.set(1.8+rng()*2,1+rng(),1.5+rng()*2);dummy.updateMatrix();scrub.setMatrixAt(n++,dummy.matrix);}scrub.count=n;scrub.name='珊瑚小岛 / low coastal scrub';scrub.receiveShadow=true;root.add(scrub);
+ const scrub=new T.InstancedMesh(foliateCrown(1,13),new T.MeshStandardMaterial({roughness:.89}),235),dummy=new T.Object3D();let n=0;
+ for(let i=0;i<4000&&n<scrub.instanceMatrix.count;i++){const x=d.x+(rng()-.5)*d.rx*1.8,z=d.z+(rng()-.5)*d.rz*1.8,h=terrainHeight(d,x,z);if(h<2||inCoralClearing(x,z,3)||inCoralJettyClearance(x,z))continue;dummy.rotation.y=rng()*Math.PI*2;dummy.position.set(x,h+1,z);dummy.scale.set(1.8+rng()*2,1+rng(),1.5+rng()*2);dummy.updateMatrix();scrub.setColorAt(n,new T.Color([0x617944,0x78894c,0x486931,0x597945,0x8c9c58][n%5]));
+  scrub.setMatrixAt(n++,dummy.matrix);}scrub.count=n;scrub.name='珊瑚小岛 / low coastal scrub';scrub.receiveShadow=true;scrub.material.userData.leafy=true;root.add(scrub);
+ return addCanopyDetails(root,[scrub]);
 }
 
 export function addOutpostIslands(root:T.Group,blockers:T.Box3[]){

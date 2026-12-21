@@ -1,3 +1,4 @@
+import {marineWindDirection} from './MarineWind.ts';
 import * as T from 'three';
 import {keelContact} from '../aircraft/KeelProfile.ts';
 import {SprayFan} from './SprayFan.ts';
@@ -9,6 +10,7 @@ import type {TouchdownContact} from '../aircraft/WaterContact.ts';
 export interface WaterMotion {
  readonly tuning?:Pick<FlightTuning,'id'|'floatHalfSpan'|'hullOffset'>;
  readonly orientation?:T.Quaternion;
+ readonly velocity?:T.Vector3;
  readonly planing:number;
  readonly floatLoadLeft:number;
  readonly floatLoadRight:number;
@@ -65,10 +67,11 @@ export class WaterInteraction{
    ['surfaceFoam',this.surfaceFoam,1],['dropCenter',this.positions,3],['dropVelocity',this.velocities,3],['opacity',this.alpha,1],['spraySize',this.spraySize,1]
   ] as const)geometry.setAttribute(name,new T.InstancedBufferAttribute(array,dimension).setUsage(T.DynamicDrawUsage));
   geometry.instanceCount=this.ages.length;
-  this.drops=new T.Mesh(geometry,new T.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{foamBrightness:this.brightness},vertexShader:`#include <common>
+  this.drops=new T.Mesh(geometry,new T.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{foamBrightness:this.brightness,...ocean.sprayLighting},vertexShader:`#include <common>
 #include <logdepthbuf_pars_vertex>
 attribute vec3 dropCenter,dropVelocity;attribute float opacity,spraySize,surfaceFoam;
-varying float alpha,light;
+uniform vec3 spraySun;uniform float sprayGain;
+varying float alpha,light,spark;
 void main(){
  alpha=opacity;
  vec3 axis=normalize(dropVelocity+vec3(0.,.0001,0.));
@@ -77,13 +80,17 @@ void main(){
  shape=mix(shape,position*vec3(1.6,.22,1.35),surfaceFoam);
  vec3 n=normalize(normal-axis*dot(axis,normal)*stretch/(1.+stretch));
  vec3 v=normalize(cameraPosition-dropCenter);
- light=.42+.36*max(n.y,0.)+.22*pow(1.-abs(dot(n,v)),3.);
- gl_Position=projectionMatrix*modelViewMatrix*vec4(dropCenter+shape*spraySize*.36,1.);
+ float rim=1.-min(1.,abs(dot(n,v)));
+ light=.46+.34*max(n.y,0.)+.27*rim*rim;
+ vec3 halfRay=v+spraySun;
+ float spec=clamp(dot(n,halfRay)*inversesqrt(max(.0001,dot(halfRay,halfRay))),0.,1.);
+ spark=(.29*rim+1.8*pow(spec,12.))*sprayGain*smoothstep(0.,.18,spraySun.y)*(1.-surfaceFoam);
+ gl_Position=projectionMatrix*modelViewMatrix*vec4(dropCenter+shape*spraySize*.43,1.);
  if(alpha<=0.)gl_Position=vec4(2.,2.,2.,1.);
 #include <logdepthbuf_vertex>
 }`,fragmentShader:`#include <logdepthbuf_pars_fragment>
-uniform float foamBrightness;varying float alpha,light;
-void main(){gl_FragColor=vec4(vec3(.79,.91,.93)*light*foamBrightness,alpha);
+uniform float foamBrightness;uniform vec3 sprayTint;varying float alpha,light,spark;
+void main(){gl_FragColor=vec4((vec3(.79,.91,.93)*light+sprayTint*spark)*foamBrightness,alpha);
 #include <logdepthbuf_fragment>
 #include <tonemapping_fragment>
 #include <colorspace_fragment>
@@ -115,7 +122,7 @@ void main(){
   float clusters=smoothstep(.28,.71,broken*.54+beads*.46+.15*drift.x);
   float cells=clamp(.51+(beads-.5)*2.1,0.,1.);
   float froth=clusters*(.31+.69*cells);
-  float edgeNoise=clamp(edge+drift.y*.42,0.,1.);
+  float edgeNoise=edge*clamp(1.+drift.y*.55,.45,1.45);
   float dissipation=exp(-.30*history.x);
   vec3 spray=mix(vec3(.106,.34,.37),vec3(.89,.97,.94),min(1.,froth*1.6+.23));
   float opacity=vOpacity*edgeNoise*(.16+froth*1.55)*dissipation;
@@ -161,21 +168,22 @@ gl_FragColor.rgb*=foamBrightness;
    (foreOf(port)*wetLeft+foreOf(starboard)*wetRight)/(wetLeft+wetRight):foreOf(port)):1.55-2.3*planing;
   // Relative normal speed through a moving surface. A rising face loads
   // the chine, while the same throttle on a receding face produces less spray.
-  const strike=(foot:typeof port)=>{
+  const strike=(foot:typeof port,side:number)=>{
    if(!foot)return 0;
-   const w=this.ocean.surfaceAt(foot.x,foot.z);
-   return T.MathUtils.smoothstep((w.velocity??0)+speed*(w.dx*fx+w.dz*fz),.22,3.6);
+   const arm=twinFloat?0:side*.56;
+   const w=this.ocean.surfaceAt(foot.x+sx*arm,foot.z+sz*arm);
+   return T.MathUtils.smoothstep((w.velocity??0)+speed*(w.dx*fx+w.dz*fz)-(motion?.velocity?.y??0),.12,2.85);
   };
-  const portHit=strike(port),starHit=twinFloat?strike(starboard):portHit;
+  const portHit=strike(port,-1),starHit=strike(starboard,1);
   const hit=(portHit*wetLeft+starHit*wetRight)*.5;
   const patch=this.pressure;
   const settle=(prior:number,load:number)=>touching&&patch.wet?
    T.MathUtils.damp(prior,load,load>prior?24:16,dt):load;
   patch.left=settle(patch.left,wetLeft);patch.right=settle(patch.right,wetRight);patch.wet=touching;
-  patch.impact=touching&&!this.wasOnWater?impact:hit*.16;
+  patch.impact=touching&&!this.wasOnWater?impact:hit*.24;
   patch.fore=touching&&this.wasOnWater?T.MathUtils.damp(patch.fore,contactFore,12,dt):contactFore;
-  this.fan.update(dt,position.x,position.z,heading,speed,touching,twinFloat?floatSpan:.56,patch.fore,Math.min(1,impact*.68+.38*hit),patch.left,patch.right,
-   (x,z)=>this.ocean.heightAt(x,z));
+  this.fan.update(dt,position.x,position.z,heading,speed,touching,twinFloat?floatSpan:.56,patch.fore,Math.min(1,impact*.76+.21*hit),patch.left,patch.right,
+   (x,z)=>this.ocean.heightAt(x,z),portHit,starHit);
   const contact=motion?.lastTouchdown;
   if(onWater&&!this.wasOnWater)this.segment++;
   const touchdown=onWater&&!this.wasOnWater&&impact>.08;
@@ -216,7 +224,7 @@ gl_FragColor.rgb*=foamBrightness;
     const fore=patch.fore-.8-speed*this.emission;
     this.samples.unshift({
      x:position.x+fx*fore,z:position.z+fz*fore,sideX:sx,sideZ:sz,
-     age:this.emission,strength:Math.min(.79,speed/42)*(.84+.38*hit),segment:this.segment,planing,
+     age:this.emission,strength:Math.min(.88,speed/38)*(.84+.46*hit+.29*impact)*(.76+.24*Math.max(patch.left,patch.right)),segment:this.segment,planing,
      // The outer strips are emitted by the two stabilisers, not the keel.
      tipShift:tips ? .76-(patch.fore-.8) : 0,left:tips?.y??wetLeft,right:tips?.z??wetRight
     });
@@ -234,12 +242,19 @@ gl_FragColor.rgb*=foamBrightness;
    const k=(strip*160+i*2+edge)*3,last=lastSample;this.wakePositions[k]=last?.x??position.x;this.wakePositions[k+1]=tailHeight;this.wakePositions[k+2]=last?.z??position.z;
   }
   for(let i=0;i<this.samples.length;i++){
-   const s=this.samples[i],joined=(i===0||this.samples[i-1].segment===s.segment)&&(i===this.samples.length-1||this.samples[i+1].segment===s.segment),fade=joined?(1-s.age/11)*Math.min(1,s.age*5)*s.strength:0;
+   const s=this.samples[i];
+   // Taper both ends of each disconnected strip. The water field underneath
+   // still carries the expanding impact ring after the hull leaves the water.
+   const start=i===0||this.samples[i-1].segment!==s.segment;
+   const end=i===this.samples.length-1||this.samples[i+1].segment!==s.segment;
+   const tip=(end||start) ? 0 : (i===this.samples.length-2||this.samples[i+2].segment!==s.segment) ? .48 : 1;
+   const fade=tip*(1-s.age/11)*Math.min(1,s.age*5)*s.strength;
    for(let strip=0;strip<stripCount;strip++)for(let edge=0;edge<2;edge++){
     const side=strip%2===0?-1:1,outer=strip===2||strip===3,centre=strip===4;
-    const spread=(outer?.54:.91)*(1-.47*s.planing)*profile.spread;
+    const spread=(outer?.54:1.16)*(1-.38*s.planing)*profile.spread;
+    const curl=Math.sin(s.x*.74+s.z*.41+side*2.2+s.age*3.4)*.19+Math.sin(s.z*1.94-s.x*1.37)*.12;
     const base=twinFloat?floatSpan+(outer?.42:0):outer?(tips?4.12:floatSpan):.82-.32*s.planing;
-    const offset=centre?0:side*(base+s.age*spread);
+    const offset=centre?0:side*(base+s.age*spread+curl*Math.min(1,s.age*2));
     const width=centre?.80+s.age*.21:tips?(outer?.23:.42)+s.age*.21:.24+s.age*.11;
     const load=side===-1?s.left:s.right;
     const strength=centre?(tips?.74:0):twinFloat?load*(outer?.51:.83):outer?(tips?.68:.36)*load:1;
@@ -260,11 +275,11 @@ gl_FragColor.rgb*=foamBrightness;
   (this.wake.geometry.attributes.position as T.BufferAttribute).needsUpdate=true;(this.wake.geometry.attributes.opacity as T.BufferAttribute).needsUpdate=true;
   if(touching){
    const moving=T.MathUtils.smoothstep(speed,2.5,20);
-   const rate=moving*profile.spray*(.78+.74*hit)*(52+365*T.MathUtils.smoothstep(speed,9,39)+25*impact);
+   const rate=moving*profile.spray*(.83+.93*hit)*(52+410*T.MathUtils.smoothstep(speed,9,39)+25*impact);
    this.dropEmission+=dt*rate;
    const continuous=Math.floor(this.dropEmission);
    this.dropEmission-=continuous;
-   const burst=touchdown?Math.round(24+124*this.impactStrength):0;
+   const burst=touchdown?Math.round(35+155*this.impactStrength):0;
    for(let j=0;j<continuous+burst;j++){
     const entering=j<burst;
     const side=entering&&contact&&contact.side!==0?contact.side:this.rng()<(twinFloat?(left+.025)/(left+right+.05):.5)?-1:1;
@@ -279,13 +294,17 @@ gl_FragColor.rgb*=foamBrightness;
     // Spread continuous ejections along the distance covered during the frame.
     const scatter=this.rng()*.46-.23-(entering?0:this.rng()*speed*dt);
     const x=cx+sx*side*lip+fx*scatter,z=cz+sz*side*lip+fz*scatter;
-    const force=entering?this.impactStrength:impact*.23+.31*(side<0?portHit:starHit);
-    const mist=this.rng()<(entering?.35:.22);
+    const force=entering?this.impactStrength:impact*.29+.44*(side<0?portHit:starHit);
+    // Incoming normal velocity sets droplet size and launch angle.
+    const incidence=Math.max(0,-(motion?.velocity?.y??0))/Math.max(4,speed);
+    const plunge=T.MathUtils.smoothstep(incidence,.025,.17);
+    const atomization=T.MathUtils.smoothstep(speed,14,45)*(1-.33*plunge);
+    const mist=this.rng()<(entering?.37:.12+.26*atomization);
     const outward=(.47+this.rng()*.58)*(.64+speed*.164+force*3.8)*profile.spread;
-    const lift=(.52+this.rng()*.89)*(.26+speed*.069+force*3.15)*(1-.22*planing);
-    const carry=speed*(mist?.30:.54)*(0.82+.33*this.rng());
+    const lift=(.52+this.rng()*.89)*(.26+speed*.079+force*3.45)*(1-.22*planing)*(1+.22*plunge);
+    const carry=speed*(mist?.26:.49)*(0.82+.33*this.rng());
     this.emit(x,this.ocean.heightAt(x,z)+.09,z,fx*carry+sx*side*outward,lift,fz*carry+sz*side*outward,
-     mist?.17+this.rng()*.055:.031+this.rng()**2*.067,mist?.55:1.04);
+     mist?.17+this.rng()*.061:.021+this.rng()**2*(.054+.022*plunge),mist?.48+.37*atomization:1.04);
    }
   }
   // Water clinging to the hull sheds behind it for an instant on rotation.
@@ -317,13 +336,19 @@ gl_FragColor.rgb*=foamBrightness;
     continue;
    }
    const mist=this.spraySize[i]>.16;
-   const drag=Math.exp(-(mist?3.6:.68)*dt);
+   // Atomised spray loses momentum sooner and drifts downwind as it disperses.
+   const drag=Math.exp(-(mist?5.4:.68)*dt);
+   if(mist){
+    this.velocities[k]+=(1/drag-1)*1.35*marineWindDirection.x;
+    this.velocities[k+2]+=(1/drag-1)*1.35*marineWindDirection.z;
+    this.spraySize[i]=Math.min(.49,this.spraySize[i]+dt*.34);
+   }
    this.velocities[k]*=drag;
    this.velocities[k+2]*=drag;
-   this.velocities[k+1]=this.velocities[k+1]*drag-9.81*dt;
+   this.velocities[k+1]=this.velocities[k+1]*drag-(mist?3.2:9.81)*dt;
    for(let n=0;n<3;n++)this.positions[k+n]+=this.velocities[k+n]*dt;
    const rise=T.MathUtils.smoothstep(this.ages[i],0,.045);
-   this.alpha[i]=rise*remaining*(mist?.136:.63);
+   this.alpha[i]=rise*remaining*(mist?.082*remaining:.63);
    if(this.velocities[k+1]<=0&&this.positions[k+1]<this.sprayHeight(this.positions[k],this.positions[k+2])-.07){
     // Larger falling drops kick up a smaller, short-lived splash on re-entry.
     const fall=-this.velocities[k+1];

@@ -10,6 +10,7 @@ import {mooringSites} from './world/Moorings';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import WebGL from 'three/addons/capabilities/WebGL.js';
+import {setSkinQuality} from './rendering/SkinGrain.ts';
 import {AircraftModel} from './aircraft/AircraftModel';
 import {aircraftCatalog,cruiseKmh,selectedAircraftId,saveAircraftSelection,isAircraftId} from './aircraft/AircraftCatalog';
 import type {AircraftId} from './aircraft/FlightConfig';
@@ -123,6 +124,7 @@ if(!WebGL.isWebGL2Available()){
   text('view-hint',view==='panel'?'地面仪表 · 勾选转动螺旋桨查看转速':orbit?'拖动旋转 · 滚轮缩放':'正交视图 · 切换透视可自由旋转');
  }
  for(const button of document.querySelectorAll<HTMLButtonElement>('[data-view]'))button.addEventListener('click',()=>chooseView(button.dataset.view!));
+ setSkinQuality('ultra');
  const model=new AircraftModel(selected.id);scene.add(model.root);shadows.setAircraft(model.root);
  async function chooseAircraft(id:AircraftId){
   const current=++request;selected=fleetCatalog.find(aircraft=>aircraft.id===id)??fleetCatalog[0];floor.position.y=-selected.tuning.hullOffset-.07;

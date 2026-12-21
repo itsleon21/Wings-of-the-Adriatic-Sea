@@ -17,6 +17,18 @@ export const waterOpticsGLSL=`
   return (mix(a,b,fract(frame))-vec4(.5,.5,.5,0.))*vec4(.66,.66,.22,1.);
  }
 
+ // Non-overlapping layers in the same array avoid another GPU sampler.
+ vec3 offshoreBand(vec2 p,float width,float extent,float period,float start){
+  if(textureSize(waveAtlas,0).z<128)
+   return shortWaves(p/extent,sqrt(16./extent),width/extent).xyz;
+  float frame=mod(time*32./period,32.);
+  float lod=max(0.,log2(max(.01,width*163.84/extent)));
+  vec2 uv=p/extent;
+  vec3 a=textureLod(waveAtlas,vec3(uv,start+floor(frame)),lod).rgb;
+  vec3 b=textureLod(waveAtlas,vec3(uv,start+mod(floor(frame)+1.,32.)),lod).rgb;
+  return (mix(a,b,fract(frame))-.5)*vec3(.56,.56,.17);
+ }
+
  // Impact centre, start phase and rate are independent of the camera.
  // The front dies inside the cell before the next impact is issued.
  vec2 rainImpact(vec2 uv){
@@ -54,7 +66,7 @@ export const waterOpticsGLSL=`
  // Bending the viewing ray underwater, then correcting the first intersection
  // on the sloping shelf, keeps sand and seagrass tied to the sea floor.
  vec3 submergedLight(vec3 deep,vec3 view,vec3 normal,float depth,float lagoon,
-                     float sediment,float light,float pixelWidth,float dist){
+                     vec4 region,float sediment,float light,float pixelWidth,float dist){
   if(depth>=19.99||dayGain<.005)return deep;
   vec3 ray=refract(-view,normal,1./1.333);
   vec2 across=ray.xz/max(.45,-ray.y);
@@ -70,6 +82,7 @@ export const waterOpticsGLSL=`
   float stain=clamp(.62*(1.-lagoon)+.56*(sediment-.47)+.23*storm.y,0.,1.);
   vec3 sigma=mix(vec3(.225,.084,.064),vec3(.323,.139,.154),stain);
 
+  sigma*=1.+region.x;
   float mip=max(.0,log2(max(.02,pixelWidth)));
   vec3 grain=textureLod(noiseMap,bottom/61.,mip+1.05).rgb;
   float ledge=textureLod(noiseMap,(bottom+grain.gb*3.)/680.,max(0.,mip-2.)).r;
@@ -81,7 +94,7 @@ export const waterOpticsGLSL=`
   float path=(up+down)*mix(1.,.54+.51*bar,shelfBand);
   vec3 transmission=exp(-sigma*path);
   float field=.47*sediment+.63*ledge+.30*sand+.18*grain.r;
-  float grass=smoothstep(.85,1.04,field)*smoothstep(.5,2.8,level);
+  float grass=smoothstep(.85,1.04,field+region.z)*smoothstep(.5,2.8,level);
   vec3 floorColor=mix(vec3(.55,.501,.372),vec3(.74,.69,.54),lagoon);
   floorColor=mix(floorColor,vec3(.028,.087,.055),grass*.96)*(.71+.40*sand+.16*grain.r);
   // The alpha channel holds irradiance from a refracted ray grid. Sun angle
@@ -95,7 +108,8 @@ export const waterOpticsGLSL=`
    floorColor*=1.+clamp(pattern,-.73,2.1)*light*clarity*.74;
   }
   vec3 scatter=mix(vec3(.029,.162,.151),vec3(.021,.237,.215),lagoon);
-  scatter*=.80+.35*sediment-.19*grass;
+  scatter=mix(scatter,vec3(.036,.18,.125),max(0.,region.y));
+  scatter*=.80+.35*sediment-.19*grass+.38*min(0.,region.y);
   float shelf=1.-smoothstep(3.,18.5,level);
   vec3 backscatter=mix(deep,scatter,shelf);
   vec3 direct=mix(vec3(.57,.76,.86),sunColor,light);
@@ -124,7 +138,7 @@ export const waterOpticsGLSL=`
  // Mirror in the actual reflected camera basis. Depth determines how far
  // each projected ray can bend: no vertical tearing at a pile or waterline.
  vec4 planarLight(vec3 ray,vec3 sky,float rough,float pixelWidth,float dist){
-  if(reflectionEnabled<.5||vMirror.w<=.001)return vec4(sky,0.);
+  if(reflectionEnabled<.5||vMirror.w<=.001||dist>=4600.||cameraPosition.y>=1550.)return vec4(sky,0.);
   vec2 base=vMirror.xy/vMirror.w;
   vec4 angle=textureMatrix*vec4(ray.x,-ray.z,ray.y,0.);
   vec2 turn=(angle.xy-base*angle.w)/max(.65,angle.w);
@@ -134,14 +148,26 @@ export const waterOpticsGLSL=`
    float sceneZ=exp2(raw*(2./logDepthBufFC))-1.;
    travel=smoothstep(.0,.98,clamp(1.-vMirror.w/max(.001,sceneZ),0.,1.));
   #endif
-  float range=mix(.09,.73,travel);
+  float range=mix(.074,.63,travel)*(1.-.24*rough);
   vec2 shift=turn*range/(1.+3.*length(turn));
   vec2 uv=base+shift;
   vec2 edge=smoothstep(vec2(.001),vec2(.036),min(uv,1.-uv));
   float valid=edge.x*edge.y*(1.-smoothstep(900.,1550.,cameraPosition.y));
   // The distorted UV derivative can span a whole building. Filter by the
   // unresolved water lobe instead of blurring out these broken reflections.
-  float lod=.44+rough*1.35+travel*.63+smoothstep(80.,800.,dist)+1.8*smoothstep(.04,.61,pixelWidth);
+  float lod=.42+rough*1.61+travel*(.61+.74*rough)+smoothstep(80.,800.,dist)+1.8*smoothstep(.04,.61,pixelWidth);
+  // Reject disocclusions across the shore silhouette. Keep the undistorted
+  // footprint underneath the distorted lobe when it crosses a foreground hull.
+  #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
+   if(dist<380.){
+    float bentDepth=textureLod(mirrorDepth,clamp(uv,.002,.998),0.).r;
+    float bentZ=exp2(bentDepth*(2./logDepthBufFC))-1.;
+    float jump=abs(bentZ-sceneZ)/max(2.,min(sceneZ,bentZ));
+    float reject=smoothstep(.25,1.7,jump)*(1.-smoothstep(180.,380.,dist));
+    uv=mix(uv,base,.64*reject);
+    lod+=.87*reject;
+   }
+  #endif
   vec3 radiance=textureLod(tDiffuse,clamp(uv,.002,.998),lod).rgb;
   if(any(isnan(radiance))||any(isinf(radiance)))return vec4(sky,0.);
   return vec4(min(radiance,vec3(2.2)),valid);

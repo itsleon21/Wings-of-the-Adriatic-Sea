@@ -114,25 +114,29 @@ body[data-language=en] .dispatch-list strong{font-size:17px}
  #photo-toolbar p{margin-top:6px;line-height:1.35}
  #photo-toolbar button{padding:5px 0}
 }
+/* The loading route occupies the poster's existing bottom rule and footer. */
+body:has(#loading) .intro-footer{visibility:hidden}
 #loading{
- position:fixed;z-index:9999;bottom:3vh;left:50%;transform:translateX(-50%);
- width:min(414px,82vw);padding:14px 22px 18px;color:#ffefcb;
- border:1px solid #dbba79;background:linear-gradient(115deg,#183a43f7,#102b36f7);
- box-shadow:inset 0 0 0 3px #16303a,inset 0 0 0 4px #c6a97270,0 9px 28px #071b2450;
- font:14px Georgia,'Songti SC',serif;letter-spacing:.1em
+ position:fixed;z-index:9999;inset:auto 11px 7px;display:flex;align-items:baseline;justify-content:flex-end;
+ gap:1em;padding:22px calc(4vw - 11px) 13px;
+ color:#fff0d0;text-shadow:0 1px 5px #061924;
+ background:linear-gradient(transparent,rgba(6,27,39,.68));
+ font:13px Georgia,'Songti SC',serif;letter-spacing:.14em;pointer-events:none
 }
-#loading b{float:right;color:#f2cc85;font-variant-numeric:tabular-nums}
-#loading a{color:inherit}
-#loading progress{appearance:none;display:block;margin-top:14px;width:100%;height:3px;border:0;background:#75898a}
-#loading progress::-webkit-progress-bar{background:#75898a}
-#loading progress::-webkit-progress-value{background:#efc37b;transition:width .32s ease}
-#loading progress::-moz-progress-bar{background:#efc37b}
-#loading:has(progress)::before{content:'';position:absolute;bottom:11px;left:22px;right:22px;height:5px;background:repeating-linear-gradient(90deg,#e7cc9677 0 1px,transparent 1px 5%)}
+#loading b{min-width:3.4em;text-align:right;color:#ffdb92;font:600 16px Georgia,serif;font-variant-numeric:tabular-nums}
+#loading a{color:inherit;pointer-events:auto}
+#loading progress{appearance:none;position:absolute;inset:auto 0 0;width:100%;height:2px;border:0;background:#cda87066}
+#loading progress::-webkit-progress-bar{background:transparent}
+#loading progress::-webkit-progress-value{background:#ffda93;transition:width .32s ease}
+#loading progress::-moz-progress-bar{background:#ffda93}
+#loading:has(progress)::before{content:"ADRIATIC   /   FLIGHT JOURNAL";position:absolute;left:calc(5vw - 11px);bottom:15px;color:#e3c78c;font:10px Georgia,serif;letter-spacing:.19em}
 #loading:has(progress)::after{
- content:'';position:absolute;bottom:12px;left:clamp(18px,var(--loaded,0%),calc(100% - 27px));
- width:21px;height:17px;transform:translateX(-50%);background:#ffdb92;transition:left .32s ease;
+ content:'';position:absolute;bottom:-5px;left:clamp(9px,var(--loaded,0%),calc(100% - 9px));
+ width:18px;height:13px;transform:translateX(-50%);background:#ffdb92;transition:left .32s ease;
  clip-path:polygon(0 20%,10% 20%,20% 42%,42% 42%,30% 0,43% 0,68% 41%,92% 43%,100% 50%,92% 57%,68% 59%,43% 100%,30% 100%,42% 58%,20% 58%,10% 80%,0 80%,6% 50%)
 }
+@media(max-width:650px),(max-height:590px){#loading:has(progress)::before{display:none}#loading{font-size:11px;padding-bottom:9px;padding-right:12px}body:has(#loading) .home-edition{visibility:hidden}}
+@media(prefers-reduced-motion:reduce){#loading:has(progress)::after,#loading progress::-webkit-progress-value{transition:none}}
 .issue-atlas{display:flex;flex-wrap:wrap;gap:5px 14px;margin-top:9px}
 .issue-atlas a{color:#215565;text-decoration:none;font-size:14px;border-bottom:1px solid #b3955d;padding:3px 0}
 .issue-atlas a:hover{color:#a53528}

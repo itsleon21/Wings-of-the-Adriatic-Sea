@@ -7,7 +7,7 @@ export function foliateCrown(style:number,resolution=10){
  const pieces:T.BufferGeometry[]=[];
  const lobes=3+style%3;
  for(let k=0;k<=lobes;k++){
-  const crown=new T.SphereGeometry(1,Math.max(5,resolution-4),3),points=crown.attributes.position;
+  const crown=new T.SphereGeometry(1,Math.max(5,resolution-4),Math.max(3,Math.floor(resolution*.43))),points=crown.attributes.position;
   const angle=k*2.39996+style*.91,outer=k>0;
   const radius=outer?.46+.10*Math.cos(angle):.64;
   const reach=outer?.47+.13*Math.sin(k*1.9+style):0;

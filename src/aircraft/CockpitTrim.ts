@@ -49,6 +49,14 @@ export function fitCockpit(root:T.Group,id:string,z:number){
  const rail=new T.QuadraticBezierCurve3(new T.Vector3(-width,height*(1-arch),0),
   new T.Vector3(0,height*(1+arch),0),new T.Vector3(width,height*(1-arch),0));
  place(frame,new T.TubeGeometry(rail,32,width*.039,10,false),leather,0,0,0);
+ const stitches=Math.max(26,Math.round(width*340));
+ const thread=new T.InstancedMesh(new T.CapsuleGeometry(.00046,.0023,3,6),
+  new T.MeshStandardMaterial({color:wood?0xc8ab7b:0x888576,roughness:.88}),stitches);
+ for(let i=0;i<stitches;i++){
+  const u=(i+.5)/stitches,p=rail.getPoint(u),t=rail.getTangent(u);
+  thread.setMatrixAt(i,new T.Matrix4().makeRotationZ(Math.atan2(t.y,t.x)-1.44).setPosition(p.x,p.y,width*.039));
+ }
+ frame.add(thread);
  for(const side of [-1,1]){
   for(const v of [-.84,.47]){
    const bolt=place(frame,new T.SphereGeometry(.004,10,6),metal,side*width*.94,height*v,.0005);
@@ -71,5 +79,15 @@ export function fitCockpit(root:T.Group,id:string,z:number){
  }else{
   place(stick,new T.CylinderGeometry(.012,.012,.055,16),leather,0,height*1.32,0);
  }
- return {lever,stick};
+ const pedals=[-1,1].map(side=>{
+  const pedal=new T.Group();
+  pedal.name=side<0?'Port rudder pedal':'Starboard rudder pedal';
+  pedal.position.set(width*.48*side,-height*2.02,depth*.14);
+  frame.add(pedal);
+  place(pedal,new T.CylinderGeometry(.005,.006,height*.64,8),metal,0,height*.32,0);
+  place(pedal,new T.BoxGeometry(width*.43,.032,.012),black,0,height*.64,0);
+  for(const y of [-.009,0,.009])place(pedal,new T.BoxGeometry(width*.39,.002,.003),metal,0,height*.64+y,.007);
+  return pedal;
+ });
+ return {lever,stick,pedals};
 }
